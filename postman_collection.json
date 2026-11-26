@@ -1,0 +1,350 @@
+{
+  "info": {
+    "name": "Pharma Catalog API",
+    "description": "Requests for the bestsellers and product search endpoints. Start the API (see README) and run the collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ],
+          "query": []
+        },
+        "description": "DB ping."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "pm.test('ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bestsellers (default: 30 days, top 10)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/analytics/bestsellers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "analytics",
+            "bestsellers"
+          ],
+          "query": []
+        },
+        "description": "Top 10 products per category by units sold in the last 30 days (completed orders only)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('grouped by category', () => { pm.expect(b.window_days).to.eql(30); pm.expect(b.categories).to.be.an('array').that.is.not.empty; });",
+              "pm.test('at most 10 products per category', () => b.categories.forEach(c => pm.expect(c.products.length).to.be.at.most(10)));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bestsellers (days=7, limit=5)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/analytics/bestsellers?days=7&limit=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "analytics",
+            "bestsellers"
+          ],
+          "query": [
+            {
+              "key": "days",
+              "value": "7"
+            },
+            {
+              "key": "limit",
+              "value": "5"
+            }
+          ]
+        },
+        "description": "Custom window and top-N."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('params echoed', () => { pm.expect(b.window_days).to.eql(7); pm.expect(b.limit).to.eql(5); });",
+              "pm.test('at most 5 per category', () => b.categories.forEach(c => pm.expect(c.products.length).to.be.at.most(5)));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search by q (gesic)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/products/search?q=gesic",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "gesic"
+            }
+          ]
+        },
+        "description": "Case-insensitive substring match on product name."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('paginated shape', () => { pm.expect(b).to.have.keys(['items','page','page_size','total','total_pages']); });",
+              "pm.test('every name contains q (case-insensitive)', () => b.items.forEach(i => pm.expect(i.name.toLowerCase()).to.include('gesic')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search filter by category slug",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/products/search?category=analgesics",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "category",
+              "value": "analgesics"
+            }
+          ]
+        },
+        "description": "Category given as slug."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('paginated shape', () => { pm.expect(b).to.have.keys(['items','page','page_size','total','total_pages']); });",
+              "pm.test('all in category', () => b.items.forEach(i => pm.expect(i.category.slug).to.eql('analgesics')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search filter by category id",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/products/search?category=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "category",
+              "value": "1"
+            }
+          ]
+        },
+        "description": "Category given as numeric id (all digits = id)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('paginated shape', () => { pm.expect(b).to.have.keys(['items','page','page_size','total','total_pages']); });",
+              "pm.test('all in category 1', () => b.items.forEach(i => pm.expect(i.category.id).to.eql(1)));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search sort price_desc + pagination (page 2, size 10)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/products/search?sort=price_desc&page=2&page_size=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "sort",
+              "value": "price_desc"
+            },
+            {
+              "key": "page",
+              "value": "2"
+            },
+            {
+              "key": "page_size",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "Sorted by cheapest-variant effective price, highest first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('paginated shape', () => { pm.expect(b).to.have.keys(['items','page','page_size','total','total_pages']); });",
+              "pm.test('page 2 of size 10', () => { pm.expect(b.page).to.eql(2); pm.expect(b.items.length).to.be.at.most(10); });",
+              "pm.test('prices descending', () => { const p = b.items.map(i => parseFloat(i.cheapest_variant.effective_price)); pm.expect(p).to.eql([...p].sort((a, c) => c - a)); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search combined (q + category + sort + page)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/products/search?q=gesic&category=analgesics&sort=price_asc&page=1&page_size=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "gesic"
+            },
+            {
+              "key": "category",
+              "value": "analgesics"
+            },
+            {
+              "key": "sort",
+              "value": "price_asc"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "5"
+            }
+          ]
+        },
+        "description": "All filters together."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const b = pm.response.json();",
+              "pm.test('paginated shape', () => { pm.expect(b).to.have.keys(['items','page','page_size','total','total_pages']); });",
+              "pm.test('at most 5 items', () => pm.expect(b.items.length).to.be.at.most(5));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
