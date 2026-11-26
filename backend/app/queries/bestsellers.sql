@@ -2,8 +2,9 @@
 -- Params: :days (int), :limit (int). Spec: docs/spec/02-api.md
 WITH units AS (
     -- Units per product, summed across all of its variants.
-    -- The window filter hits the partial index orders(created_at) WHERE status = 'completed';
-    -- order_items(order_id, variant_id) INCLUDE (quantity) then serves the join as an index-only scan.
+    -- The window filter hits the partial index orders(created_at) WHERE status = 'completed'.
+    -- At 30 days (about a quarter of all items) order_items is hash-joined from a seq scan; for narrow windows on larger
+    -- tables order_items(order_id, variant_id) INCLUDE (quantity) can serve the join index-only.
     SELECT p.id            AS product_id,
            p.name          AS product_name,
            p.category_id,

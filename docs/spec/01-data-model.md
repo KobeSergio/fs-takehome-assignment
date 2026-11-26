@@ -157,11 +157,11 @@ Effective price = `products.base_price + product_variants.price_modifier`. It mu
 | Index | Serves |
 |---|---|
 | `products USING GIN (name gin_trgm_ops)` (`pg_trgm`) | Search `q` — case-insensitive substring `ILIKE '%q%'` |
-| `products (category_id)` | Search category filter; bestsellers join to category |
+| `products (category_id)` | Search category filter (bestsellers seq-scans products at this size) *(CR-024)* |
 | `products (manufacturer_id)` | FK integrity checks on manufacturer delete |
-| `product_variants (product_id) INCLUDE (price_modifier, id)` *(CR-018)* | Search: cheapest variant per product (price and tiebreak id) read as an index-only scan |
+| `product_variants (product_id) INCLUDE (price_modifier, id)` *(CR-018)* | Search: cheapest variant per matched product (Index Scan; not index-only because `sku`/`label` are also returned) *(CR-024)* |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers: only completed orders in the 30-day window |
-| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Bestsellers: order → items join with quantity, index-only; also enforces one line per variant per order |
+| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; index-only order → items join for narrow windows (the 30-day plan seq-scans `order_items`, see `docs/explain/README.md`) *(CR-024)* |
 | `order_items (variant_id)` | FK integrity checks on variant delete |
 | `manufacturers (region_id)` | FK integrity checks on region delete |
 
@@ -188,7 +188,7 @@ Effective price = `products.base_price + product_variants.price_modifier`. It mu
 
 ### D-01.4 Bestsellers on the normalized schema
 **Context:** Bestsellers needs order status/date (orders), quantity (order_items), and category (products).
-**Decision:** Keep it normalized; serve it with a partial index on completed orders by `created_at` and a covering `(order_id, variant_id) INCLUDE (quantity)` index.
+**Decision:** Keep it normalized; serve it with a partial index on completed orders by `created_at` and a covering `(order_id, variant_id) INCLUDE (quantity)` index (used for narrow windows; at 30 days on 75k items the planner hash-joins a sequential scan instead) *(CR-024)*.
 **Rejected:** (a) Copying `created_at`/`status`/`product_id` onto `order_items` — status changes must then update every line item. (b) Materialized view — stale between refreshes and unnecessary at 75k rows; documented as the scaling path.
 
 ### D-01.5 Regions as a lookup table *(CR-001)*
@@ -207,6 +207,7 @@ A CHECK cannot reference another table. Enforced by the seed (and any future wri
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-024 | 2026-11-26 | — | Index justifications corrected to match the EXPLAIN plans (no index-only scans in the current plans) | Docs must not claim plan behavior the dumps do not show | — |
 | CR-018 | 2026-11-26 | — | Variant index INCLUDE list extended with `id` | Cheapest-variant tiebreak (lowest variant id) can be read from the index alone | — |
 | CR-004 | 2026-11-26 | — | `updated_at` on all mutable tables via trigger | Audit when catalog/order rows last changed | — |
 | CR-003 | 2026-11-26 | — | `UNIQUE (order_id, variant_id)` on order_items | One line per SKU per order; prevents double counting | — |

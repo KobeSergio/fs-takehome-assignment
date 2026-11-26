@@ -177,6 +177,13 @@ Import [postman_collection.json](postman_collection.json). It has a `baseUrl` co
 by category slug, by category id, `price_desc` with pagination (`page=2&page_size=10`) and a combined query.
 Each request includes simple tests (status 200, response shape, filter/sort correctness). Start the API first.
 
+## Frontend (bonus)
+
+React + TypeScript (Vite, TanStack Query) at http://localhost:5173 (`docker compose up`, or `cd frontend && npm install
+&& npm run dev`). The Products tab has a debounced name search, a category dropdown, a price sort toggle and pagination;
+the applied filters are shown as removable chips above the results. All state is in the URL, so a filtered view can be
+shared or reloaded. There are also Bestsellers and Chat tabs. Tests: `npm test -- --run`.
+
 ## Chatbot (bonus)
 
 `POST /api/chat` recommends products from the catalog using retrieval-augmented generation (RAG).
@@ -300,7 +307,9 @@ index-ordered `LIMIT` at very large scale, but risks stale prices (missed trigge
 amplification; at ~1k products the aggregate takes a few milliseconds. It is the documented scaling path.
 
 **Bestsellers on the normalized schema (not a materialized view).** The query joins completed orders in the window
-to items, variants and products, served by a partial index on completed orders and a covering index on order items.
+to items, variants and products. The partial index on completed orders selects the window; at this size `order_items`
+is hash-joined from a sequential scan (the covering `(order_id, variant_id) INCLUDE (quantity)` index takes over for
+narrow windows on larger tables).
 *Rejected:* copying `created_at`/`status`/`product_id` onto `order_items` (a status change would have to update every
 line item) and a materialized view, which is stale between refreshes and unnecessary at this size. If the order
 table grew by orders of magnitude, this is how a materialized view would be added:
@@ -355,11 +364,11 @@ since a filter that matches nothing is a valid result.
 | Index | Justification |
 |---|---|
 | `products USING GIN (name gin_trgm_ops)` | Makes case-insensitive substring search (`ILIKE '%q%'`) indexable; a B-tree cannot serve a leading wildcard. |
-| `products (category_id)` | Serves the search category filter and the bestsellers product-to-category join. |
+| `products (category_id)` | Serves the search category filter (Bitmap Index Scan in plans 04 and 06); bestsellers reads all 1,000 products with a sequential scan, so it does not use it. |
 | `products (manufacturer_id)` | Foreign-key check when a manufacturer is deleted or updated. |
-| `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per product reads price and tiebreak id from the index alone. |
+| `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per matched product (Index Scan, one probe per product, plans 03/06); search also returns `sku`/`label`, so it is not index-only, and with no filter or a broad one the planner sequentially scans the 2,388 variants instead. |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers touch only completed orders in a date window; the partial index is small and range-scannable. |
-| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Order-to-items join with quantity as an index-only scan; also enforces one line per variant per order. |
+| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; the `INCLUDE (quantity)` makes the order-to-items join index-only for narrow windows, but at 30 days (~23% of items) the plan prefers a sequential scan + hash join, so it is not used by the current plan. |
 | `order_items (variant_id)` | Foreign-key check when a variant is deleted (otherwise a full scan of `order_items`). |
 | `manufacturers (region_id)` | Foreign-key check when a region is deleted. |
 
@@ -378,7 +387,8 @@ Plans are in [docs/explain/](docs/explain/) (see its README for the analysis). E
 | Search `price_desc`, page 3 | ~4 ms |
 | Search `q` + category | ~0.3 ms |
 
-Highlights: bestsellers uses the partial index on completed orders; search uses the category and variant indexes. At
+Highlights: bestsellers uses the partial index on completed orders (`order_items` is sequentially scanned, see the
+explain README); filtered searches use the category and variant indexes. At
 1,000 products the planner prefers a sequential scan for `q`; with `SET enable_seqscan = off` the plan shows the
 trigram GIN index being used (`docs/explain/07-*.txt`), so it is ready for a larger catalog. End-to-end HTTP responses
 were between 3 and 25 ms.

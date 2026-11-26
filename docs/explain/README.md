@@ -28,8 +28,9 @@ It is still required: it enforces one line per variant per order, and it becomes
 is a small fraction of a much larger table (e.g. `days=1` on millions of rows).
 
 **Search (02-06).** The query selects the cheapest variant per product with `DISTINCT ON`. With a selective filter
-(`q`, category) the planner reads variants by `product_variants_product_id_idx` (Index Scan, one probe per matched
-product). Without filters all 1,000 products are matched, so it sequentially scans the 2,388 variants and sorts; that
+the planner reads variants by `product_variants_product_id_idx` (Index Scan, one probe per matched product: 03, 06, 07);
+it is a plain Index Scan, not index-only, because `sku` and `label` are also returned. For `category=analgesics` alone
+(04, 84 products) it still seq-scans the variants and hash-joins. Without filters all 1,000 products are matched, so it sequentially scans the 2,388 variants and sorts; that
 is the slowest search (~4 ms) and still trivial. The category filter uses `products_category_id_idx` (04, 06).
 
 **Trigram index (03 vs 07).** At 1,000 rows a sequential scan over `products` is cheaper than any index, so the default
@@ -42,7 +43,8 @@ real requests). The index pays off as the product table grows.
 
 `pg_stat_user_indexes` after the seed, tests and these plans shows every index in `0002_indexes` has either been used or exists
 for foreign-key integrity (`products_manufacturer_id_idx`, `manufacturers_region_id_idx`, `order_items_variant_id_idx`:
-without them a parent delete scans the child table). Nothing is dropped, so there is no `0003` migration.
+without them a parent delete scans the child table), or for uniqueness (`order_items_order_variant_key`). Nothing is
+dropped. (`0003_chat_embeddings` is the chatbot's migration, unrelated to this review.)
 
 ## At larger scale
 

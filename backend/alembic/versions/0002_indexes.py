@@ -16,11 +16,11 @@ depends_on = None
 INDEXES = {
     # Search `q`: case-insensitive substring match (ILIKE '%q%') can't use a B-tree; trigrams can.
     "products_name_trgm_idx": "CREATE INDEX products_name_trgm_idx ON products USING gin (name gin_trgm_ops)",
-    # Search category filter and the bestsellers products -> category join.
+    # Search category filter.
     "products_category_id_idx": "CREATE INDEX products_category_id_idx ON products (category_id)",
     # FK check when deleting/updating a manufacturer.
     "products_manufacturer_id_idx": "CREATE INDEX products_manufacturer_id_idx ON products (manufacturer_id)",
-    # Search: cheapest variant per product read from the index alone (index-only scan).
+    # Search: cheapest variant per matched product (one index probe per product).
     "product_variants_product_id_idx": (
         "CREATE INDEX product_variants_product_id_idx "
         "ON product_variants (product_id) INCLUDE (price_modifier, id)"
@@ -30,7 +30,7 @@ INDEXES = {
         "CREATE INDEX orders_completed_created_at_idx "
         "ON orders (created_at) WHERE status = 'completed'"
     ),
-    # Bestsellers: order -> its items with quantity, index-only; also enforces one line per SKU per order.
+    # One line per SKU per order; for narrow bestsellers windows, order -> items with quantity index-only.
     "order_items_order_variant_key": (
         "CREATE UNIQUE INDEX order_items_order_variant_key "
         "ON order_items (order_id, variant_id) INCLUDE (quantity)"
