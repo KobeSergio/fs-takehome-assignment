@@ -1,0 +1,36 @@
+# Seed
+
+> Part of the [spec index](README.md).
+
+Command: `python -m seed` (wrapped as `make seed`).
+
+- Targets: 12 categories, ~6 regions, 25 manufacturers, 1,000 products, ~2,500 variants (1–4 per product), 20,000 orders, ~75,000 order items.
+- *(CR-011)* Refuses to run on a non-empty DB; `--reset` truncates (RESTART IDENTITY CASCADE) and reseeds.
+- `Faker.seed(42)`, `random.seed(42)` → reproducible.
+- **Realistic names** [Δ] *(CR-008)*: curated generic names per category (e.g. Analgesics → Paracetamol, Ibuprofen, Mefenamic Acid…) + brand names synthesized from syllable stems so `q` searches return meaningful partial matches.
+- **Template descriptions** [Δ] *(CR-008)*: per-category indication templates + dosage form + Faker variety (makes search and RAG meaningful).
+- Variants: realistic labels (strength × form × pack size); `price_modifier` chosen so effective price stays ≥ 0; stock 0–5,000 with ~5% out of stock.
+- ~25% of products `requires_prescription = true` (higher for Antibiotics / Antihypertensives / Antidiabetics / Cardiovascular).
+- Orders: `created_at` uniform over the last 90 days with mild business-hours weighting; status 70/20/10 completed/pending/cancelled.
+- Order items: 1–7 distinct variants per order (avg ≈ 3.75); variant chosen by **Zipf-skewed popularity** [Δ] *(CR-009)* so bestsellers are meaningful; quantity 1–10.
+- `unit_price` = current effective price × random drift in [0.90, 1.10] [Δ] *(CR-010)* (demonstrates the historical-price snapshot).
+- Loads via `COPY`; prints final row counts and `min/max(orders.created_at)` (copied into README Seed Summary).
+
+
+## Decisions
+
+### D-03.1 Bulk load with COPY
+~100k rows in seconds. **Rejected:** row-by-row INSERT (minutes) or ORM bulk insert (slower, hides SQL).
+
+### D-03.2 Refuse to reseed a non-empty DB
+Prevents silent duplication; `--reset` is explicit.
+
+## Change history
+
+| CR | Date | Ticket | Change | Business reason | PR |
+|---|---|---|---|---|---|
+| CR-011 | 2026-11-26 | — | `--reset` guard | Re-running must never double the data | — |
+| CR-010 | 2026-11-26 | — | `unit_price` drift ±10% from current price | Makes the price snapshot (D-01.1) observable | — |
+| CR-009 | 2026-11-26 | — | Zipf-skewed variant popularity | Bestsellers stand out like real sales | — |
+| CR-008 | 2026-11-26 | — | Curated drug names + per-category template descriptions | Meaningful `q` searches and chatbot retrieval | — |
+| CR-000 | 2026-11-26 | — | Baseline from assignment PDF | — | — |
