@@ -8,7 +8,7 @@ Base URL: `http://localhost:8000`. Validation errors → FastAPI default 422. `G
 
 Caching: when `BESTSELLERS_CACHE_TTL` > 0 the response is served from an in-process TTL cache keyed by `(days, limit)` and sent with `Cache-Control: public, max-age=<ttl>`; disabled (no header) by default *(CR-022)*. See [07-scaling.md](07-scaling.md).
 
-Query params [Δ] *(CR-005)*: `days` (int, default 30, 1–365), `limit` (int, default 10, 1–100).
+Query params [Δ] *(CR-005)*: `days` (int, default 30, min 1; no business cap, technical ceiling 36,500 = 100 years *(CR-028)*), `limit` (int, default 10, 1–100).
 
 Semantics:
 - Window: rolling, `orders.created_at >= now() - make_interval(days => :days)`.
@@ -93,6 +93,7 @@ Preserves exact decimals; JSON floats would not.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-028 | 2026-11-26 | — | Bestsellers `days` no longer capped at 365; only a 100-year ceiling remains | Business wants multi-year reviews (e.g. last 2 years); the ceiling only prevents a 500 on out-of-range timestamps | — |
 | CR-022 | 2026-11-26 | — | Bestsellers optional TTL cache + `Cache-Control` header (off by default) | Absorb read-heavy traffic under load | — |
 | CR-020 | 2026-11-26 | — | SQL shapes: categories `LEFT JOIN`; search total via count subquery + position window | Same results; total stays correct on out-of-range pages in a single statement | — |
 | CR-007 | 2026-11-26 | — | Bestsellers response grouped per category; empty categories included | Client renders one section per category without regrouping | — |

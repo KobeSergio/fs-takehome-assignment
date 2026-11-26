@@ -10,6 +10,10 @@ from app.schemas import BestsellerCategory, BestsellerProduct, BestsellersRespon
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
+# No business cap on the window (CR-028). This ceiling only keeps `now() - days` inside the range Postgres
+# timestamps and make_interval() accept, so an absurd value returns 422 instead of a database error (500).
+MAX_WINDOW_DAYS = 36_500  # 100 years
+
 # In-process TTL cache keyed by (days, limit); per worker process. Disabled when the TTL is 0.
 _cache: dict[tuple[int, int], tuple[float, BestsellersResponse]] = {}
 _cache_lock = asyncio.Lock()  # one refill at a time, so an expired key does not stampede the DB
@@ -28,7 +32,7 @@ def _fresh(key: tuple[int, int]) -> BestsellersResponse | None:
 async def bestsellers(
     response: Response,
     open_conn: Annotated[object, Depends(get_conn_opener)],
-    days: Annotated[int, Query(ge=1, le=365)] = 30,
+    days: Annotated[int, Query(ge=1, le=MAX_WINDOW_DAYS)] = 30,
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> BestsellersResponse:
     ttl = settings.bestsellers_cache_ttl
