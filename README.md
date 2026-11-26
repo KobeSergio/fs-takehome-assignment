@@ -209,6 +209,12 @@ user question
 - **Safety rules** (in the system prompt): recommend only retrieved products, flag prescription-only items
   ("requires a prescription"), never give dosing advice, and point to a pharmacist or physician for medical decisions.
   The templated fallback applies the same Rx flag and referral.
+- **Abuse limits on the paid LLM call:** 10 requests per minute per client IP (`CHAT_RATE_LIMIT_PER_MINUTE`, `0`
+  disables; `429` with `Retry-After` when exceeded), only the last 10 messages and at most 8,000 characters of history
+  are forwarded to the model (`CHAT_HISTORY_MAX_MESSAGES`, `CHAT_HISTORY_MAX_CHARS`), output is capped at 500 tokens
+  (`CHAT_MAX_TOKENS`), and the database connection is released before the LLM call so slow replies cannot exhaust the
+  pool. The rate limit is in-process (per worker, reset on restart). Production would add authentication, a shared
+  (Redis) limiter and a spend cap on the API key.
 
 ```bash
 curl -s localhost:8000/api/chat -H 'content-type: application/json' \

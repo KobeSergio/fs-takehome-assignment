@@ -85,11 +85,33 @@ def fallback_reply(products: list[ChatProduct]) -> str:
     return "\n".join(lines)
 
 
+def trim_history(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Newest messages that fit both the message-count and total-character caps; starts with a user turn.
+
+    The last (user) message is always kept: it is at most MAX_CONTENT chars, below the total cap.
+    """
+    kept: list[ChatMessage] = []
+    total = 0
+    for m in reversed(messages[-settings.chat_history_max_messages :]):
+        if kept and total + len(m.content) > settings.chat_history_max_chars:
+            break
+        kept.append(m)
+        total += len(m.content)
+    kept.reverse()
+    while kept[0].role != "user":  # the conversation sent to the model must open with a user turn
+        kept.pop(0)
+    return kept
+
+
 def build_chain():
     from langchain_anthropic import ChatAnthropic
 
     model = ChatAnthropic(
-        model=settings.chat_model, api_key=settings.anthropic_api_key, max_tokens=500, timeout=30, max_retries=1
+        model=settings.chat_model,
+        api_key=settings.anthropic_api_key,
+        max_tokens=settings.chat_max_tokens,
+        timeout=30,
+        max_retries=1,
     )
     return prompt | model | StrOutputParser()
 

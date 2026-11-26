@@ -21,6 +21,7 @@ Response: `{"reply": "...", "products": [{id, name, generic_name, category, requ
 No `ANTHROPIC_API_KEY`, or the LLM call fails (logged) → `reply` is a deterministic templated summary of retrieved products with `mode: "retrieval_only"`; the endpoint still works. The LLM chain is `ChatPromptTemplate | ChatAnthropic | StrOutputParser`; the prompt restricts answers to retrieved products, requires an Rx warning, forbids dosing advice and refers medical decisions to a pharmacist or physician. *(CR-023)*
 CORS now allows POST. *(CR-023)*
 Settings: `CHAT_MODEL`, `ANTHROPIC_API_KEY` (optional), `CHAT_TOP_K`; compose passes the first two from the host environment. *(CR-023)*
+Abuse limits *(CR-025)*: per-client-IP sliding-window rate limit, `CHAT_RATE_LIMIT_PER_MINUTE` (default 10, `0` disables) → `429` with `Retry-After`; applied before body validation, in-process (per worker). Only the newest `CHAT_HISTORY_MAX_MESSAGES` (10) messages totalling ≤ `CHAT_HISTORY_MAX_CHARS` (8000) are forwarded to the LLM, trimmed to start with a user turn (the last user message is always kept). `CHAT_MAX_TOKENS` (500) caps the model output. Retrieval runs in its own short connection scope, released before the LLM call. Production would add authentication, a shared limiter and an API-key spend cap.
 
 Seed dependency: template descriptions from [03-seed.md](03-seed.md) are what make retrieval meaningful.
 Frontend: a chat panel is added to the stage B app ([06-frontend.md](06-frontend.md)).
@@ -33,10 +34,14 @@ Frontend: a chat panel is added to the stage B app ([06-frontend.md](06-frontend
 ### D-08.2 Local embeddings, Claude for generation
 No second API key; works offline for retrieval. Without `ANTHROPIC_API_KEY` the endpoint degrades to a templated reply.
 
+### D-08.3 In-process rate limit, no auth *(CR-025)*
+**Context:** the endpoint is anonymous and every call can spend LLM tokens. **Decision:** a per-IP sliding window in process memory plus history/output caps. **Rejected:** an auth system (out of scope for an anonymous catalog demo) and a Redis-backed limiter (another service; per-worker counting is acceptable at this size — with N workers the effective limit is up to N× the setting).
+
 ## Change history
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-025 | 2026-11-26 | — | Chat abuse limits: per-IP rate limit (429), history cap (last 10 messages / 8k chars), configurable `max_tokens`, DB connection released before the LLM call | Bound cost and pool usage of the paid LLM call on an anonymous endpoint | — |
 | CR-023 | 2026-11-26 | — | Chatbot implemented: embeddings job, bootstrap wiring, candidate-pool retrieval, `mode` and `category` in response, validation limits, retrieval-only fallback also on LLM failure | Spec refinements discovered while building stage C | — |
 | CR-015 | 2026-11-26 | — | RAG chatbot: LangChain + pgvector + Claude | Product recommendations from availability + descriptions | — |
 | CR-000 | 2026-11-26 | — | Baseline from assignment PDF | — | — |

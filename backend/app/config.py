@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     chat_model: str = "claude-sonnet-5-5"
     chat_top_k: int = 5
+    # Abuse limits for the paid LLM call: requests per minute per client IP (0 disables; in-process, per worker),
+    # history forwarded to the model (last N messages, total characters), and the model's output token cap.
+    chat_rate_limit_per_minute: int = 10
+    chat_history_max_messages: int = 10
+    chat_history_max_chars: int = 8000
+    chat_max_tokens: int = 500
     cors_origins: list[str] = ["http://localhost:5173"]
 
 
