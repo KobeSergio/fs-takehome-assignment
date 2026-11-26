@@ -1,0 +1,72 @@
+# CI: runs on every push and on every pull request into main.
+# Make "backend" and "frontend" required status checks on main so a PR cannot merge while either fails.
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pharma
+          POSTGRES_PASSWORD: pharma
+          POSTGRES_DB: pharma
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pharma"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://pharma:pharma@localhost:5432/pharma
+      TEST_DATABASE_URL: postgresql+psycopg://pharma:pharma@localhost:5432/pharma_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Create test database
+        run: PGPASSWORD=pharma psql -h localhost -U pharma -d pharma -f ../docker/db-init/01-test-db.sql
+      - name: Migrate and seed main database (enables the seeded smoke test)
+        run: |
+          uv run alembic upgrade head
+          uv run python -m seed
+      - name: Run tests
+        run: uv run pytest -q -rs
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test -- --run
+      - run: npm run build
