@@ -81,12 +81,12 @@ Output of `uv run python -m seed` (also saved in [docs/seed-summary.txt](docs/se
 | products | 1,000 |
 | product_variants | 2,388 |
 | orders | 20,000 |
-| order_items | 73,151 |
-| **Total** | **96,582** |
+| order_items | 73,154 |
+| **Total** | **96,585** |
 
-- Order dates: `min(created_at)` = `2026-08-29T00:06:53+00:00`, `max(created_at)` = `2026-11-26T10:19:41+00:00` (90 days, relative to the day the seed was run).
-- Order status mix: completed 14,008 (70%), pending 3,982 (20%), cancelled 2,010 (10%).
-- Reproducible: `Faker.seed(42)` / `random.seed(42)`; only the timestamps depend on the run date.
+- Order dates: `min(created_at)` = `2026-08-29T00:22:16+00:00`, `max(created_at)` = `2026-11-26T11:08:53+00:00` (90 days, relative to the day the seed was run).
+- Order status mix: completed 13,991 (70%), pending 3,990 (20%), cancelled 2,019 (10%).
+- Reproducible: `Faker.seed(42)` / `random.seed(42)`; row counts are identical on every run; only the timestamps shift with the run date.
 - Variant popularity follows a Zipf-like skew so bestsellers stand out; `order_items.unit_price` is the effective price at order time with a +-10% drift, to make the price snapshot observable.
 
 ## API
@@ -145,15 +145,15 @@ curl 'http://localhost:8000/api/products/search?q=gesic&category=analgesics&sort
 {
   "items": [
     {
-      "id": 757,
-      "name": "Ultragesic Kids",
-      "generic_name": "Celecoxib",
+      "id": 589,
+      "name": "Dynagesic Forte",
+      "generic_name": "Naproxen Sodium",
       "category": {"id": 1, "name": "Analgesics", "slug": "analgesics"},
-      "manufacturer": {"id": 19, "name": "Rogers Life Sciences"},
-      "requires_prescription": true,
-      "image_url": "https://picsum.photos/seed/pharma-757/400/400",
-      "base_price": "6.02",
-      "cheapest_variant": {"id": 1815, "sku": "ULTR-0757-1", "label": "200mg capsule, 30s", "effective_price": "6.02"}
+      "manufacturer": {"id": 21, "name": "Shaffer Pharmaceuticals"},
+      "requires_prescription": false,
+      "image_url": "https://picsum.photos/seed/pharma-589/400/400",
+      "base_price": "56.45",
+      "cheapest_variant": {"id": 1397, "sku": "DYNA-0589-1", "label": "550mg tablet, 20s", "effective_price": "56.45"}
     }
   ],
   "page": 1,

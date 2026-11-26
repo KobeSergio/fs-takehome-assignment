@@ -155,13 +155,14 @@ def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
 
     order_item_id = 0
     for order_id in range(1, N_ORDERS + 1):
-        # Uniform day in the last 90 days, business-hours-weighted time, never in the future.
-        while True:
-            day = now - timedelta(days=random.randint(0, ORDER_WINDOW_DAYS - 1))
-            created = day.replace(hour=random.choices(range(24), HOUR_WEIGHTS)[0],
-                                  minute=random.randint(0, 59), second=random.randint(0, 59), microsecond=0)
-            if now - timedelta(days=ORDER_WINDOW_DAYS) < created <= now:
-                break
+        # Uniform day in the last 90 days with a business-hours-weighted time. A time that would land
+        # in the future (today, later hour) shifts back one day instead of re-drawing, so the random
+        # stream -- and therefore every row count -- is identical regardless of when the seed runs.
+        day = now - timedelta(days=random.randint(0, ORDER_WINDOW_DAYS - 1))
+        created = day.replace(hour=random.choices(range(24), HOUR_WEIGHTS)[0],
+                              minute=random.randint(0, 59), second=random.randint(0, 59), microsecond=0)
+        if created > now:
+            created -= timedelta(days=1)
         rows["orders"].append((order_id, random.choices(*STATUS_WEIGHTS)[0], created, created))
 
         n_items = random.choices(*ITEMS_PER_ORDER)[0]
@@ -235,7 +236,8 @@ def main() -> int:
             print("Database already contains data. Re-run with --reset to wipe and reseed.", file=sys.stderr)
             return 1
         if args.reset:
-            conn.execute("TRUNCATE " + ", ".join(TABLES) + " RESTART IDENTITY")
+            # CASCADE also clears dependent tables added later (e.g. product_embeddings).
+            conn.execute("TRUNCATE " + ", ".join(TABLES) + " RESTART IDENTITY CASCADE")
 
         now = datetime.now(UTC).replace(second=0, microsecond=0)
         load(conn, build(fake, now))

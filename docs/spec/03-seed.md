@@ -5,7 +5,7 @@
 Command: `python -m seed` (wrapped as `make seed`).
 
 - Targets: 12 categories, ~6 regions, 25 manufacturers, 1,000 products, ~2,500 variants (1–4 per product), 20,000 orders, ~75,000 order items.
-- *(CR-011)* Refuses to run on a non-empty DB; `--reset` truncates (RESTART IDENTITY CASCADE) and reseeds.
+- *(CR-011)* Refuses to run on a non-empty DB; `--reset` truncates (RESTART IDENTITY CASCADE) and reseeds. Row counts are identical on every run; only timestamps move with the run date *(CR-026)*.
 - `Faker.seed(42)`, `random.seed(42)` → reproducible.
 - **Realistic names** [Δ] *(CR-008)*: curated generic names per category (e.g. Analgesics → Paracetamol, Ibuprofen, Mefenamic Acid…) + brand names synthesized from syllable stems so `q` searches return meaningful partial matches.
 - **Template descriptions** [Δ] *(CR-008)*: per-category indication templates + dosage form + Faker variety (makes search and RAG meaningful).
@@ -29,6 +29,7 @@ Prevents silent duplication; `--reset` is explicit.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-026 | 2026-11-26 | — | `--reset` truncates with CASCADE; order timestamps never re-drawn (future times shift back a day) | Reset must work once chatbot tables exist; row counts identical on every run | — |
 | CR-019 | 2026-11-26 | — | Rx share follows curated per-generic flags (~51%) instead of a flat ~25% | Realism: whether a drug needs a prescription is a property of the drug, not random | — |
 | CR-011 | 2026-11-26 | — | `--reset` guard | Re-running must never double the data | — |
 | CR-010 | 2026-11-26 | — | `unit_price` drift ±10% from current price | Makes the price snapshot (D-01.1) observable | — |
