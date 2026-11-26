@@ -140,9 +140,24 @@ async def test_same_order_with_two_variants(client, make):
 
 
 async def test_param_bounds(client):
-    for params in ({"days": 0}, {"days": 366}, {"limit": 0}, {"limit": 101}, {"days": "x"}):
+    for params in ({"days": 0}, {"days": 36_501}, {"limit": 0}, {"limit": 101}, {"days": "x"}):
         r = await client.get(URL, params=params)
         assert r.status_code == 422, params
+
+
+async def test_multi_year_window(client, make):
+    # CR-028: windows longer than a year are allowed (e.g. a two-year review).
+    cat = await make.category("Analgesics", "analgesics")
+    v = await make.variant(await make.product("Alpha", cat))
+    await make.sale(v, 3, days_ago=10)
+    await make.sale(v, 7, days_ago=600)  # ~20 months ago
+
+    assert by_slug(await get(client, days=365))["analgesics"][0]["units_sold"] == 3
+    body = await get(client, days=730)
+    assert body["window_days"] == 730
+    assert by_slug(body)["analgesics"][0]["units_sold"] == 10
+    # The 100-year technical ceiling itself is accepted.
+    assert by_slug(await get(client, days=36_500))["analgesics"][0]["units_sold"] == 10
 
 
 # --- TTL cache (settings.bestsellers_cache_ttl) ---
@@ -205,3 +220,23 @@ async def test_cache_disabled_hits_db_every_time(client, make, cache_ttl):
     await make.sale(1, 100)
     second = await client.get(URL)
     assert by_slug(second.json())["analgesics"][0]["units_sold"] == 105
+
+
+async def test_cache_size_is_bounded(client, make, cache_ttl, monkeypatch):
+    # CR-028: many distinct `days` values must not grow the cache without limit.
+    cache_ttl(60)
+    monkeypatch.setattr(analytics, "MAX_CACHE_ENTRIES", 3)
+    await _seed_one_sale(make, 5)
+    for days in range(1, 11):
+        assert (await client.get(URL, params={"days": days})).status_code == 200
+    assert len(analytics._cache) == 3
+    assert set(analytics._cache) == {(8, 10), (9, 10), (10, 10)}  # oldest entries evicted first
+
+
+async def test_expired_entries_are_dropped_on_insert(client, make, cache_ttl, monkeypatch):
+    cache_ttl(60)
+    await _seed_one_sale(make, 5)
+    await client.get(URL, params={"days": 1})
+    analytics._cache[(1, 10)] = (0.0, analytics._cache[(1, 10)][1])  # force expiry
+    await client.get(URL, params={"days": 2})
+    assert set(analytics._cache) == {(2, 10)}
