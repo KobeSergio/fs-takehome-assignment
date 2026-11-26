@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.config import settings
 from app.db import get_conn, make_engine
-from app.routers import analytics, products
+from app.routers import analytics, chat, products
 
 
 @asynccontextmanager
@@ -20,10 +20,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Pharma Catalog API", lifespan=lifespan)
 app.add_middleware(
-    CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["GET"], allow_headers=["*"]
+    CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["GET", "POST"], allow_headers=["*"]
 )
 app.include_router(analytics.router)
 app.include_router(products.router)
+app.include_router(chat.router)
 
 
 @app.get("/health", tags=["health"])

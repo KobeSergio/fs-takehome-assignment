@@ -22,6 +22,8 @@ services:
     command: ["python", "-m", "scripts.bootstrap"]
     environment:
       DATABASE_URL: postgresql+psycopg://pharma:pharma@db:5432/pharma
+    volumes:
+      - models:/models
     depends_on:
       db:
         condition: service_healthy
@@ -32,6 +34,10 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://pharma:pharma@db:5432/pharma
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CHAT_MODEL: ${CHAT_MODEL:-claude-sonnet-5-5}
+    volumes:
+      - models:/models
     ports:
       - "8000:8000"
     depends_on:
@@ -95,6 +101,10 @@ services:
       DB_POOL_SIZE: "3"
       DB_MAX_OVERFLOW: "2"
       BESTSELLERS_CACHE_TTL: "60"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CHAT_MODEL: ${CHAT_MODEL:-claude-sonnet-5-5}
+    volumes:
+      - models:/models
     ports:
       - "8001:8000"
     depends_on:
@@ -111,3 +121,4 @@ services:
 
 volumes:
   pgdata:
+  models:  # fastembed model cache (~130MB, downloaded once)

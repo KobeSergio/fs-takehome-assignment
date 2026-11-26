@@ -3,6 +3,7 @@ import { fetchBestsellers } from './api'
 import { useUrlState } from './useUrlState'
 import { ProductsView } from './components/ProductsView'
 import { BestsellersView } from './components/BestsellersView'
+import { ChatView } from './components/ChatView'
 
 export default function App() {
   const [state, update] = useUrlState()
@@ -34,12 +35,18 @@ export default function App() {
         >
           Bestsellers
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={state.view === 'chat'}
+          onClick={() => update({ view: 'chat' })}
+        >
+          Chat
+        </button>
       </div>
-      {state.view === 'products' ? (
-        <ProductsView state={state} categories={categories} onChange={update} />
-      ) : (
-        <BestsellersView state={state} query={bestsellers} onChange={update} />
-      )}
+      {state.view === 'products' && <ProductsView state={state} categories={categories} onChange={update} />}
+      {state.view === 'bestsellers' && <BestsellersView state={state} query={bestsellers} onChange={update} />}
+      {state.view === 'chat' && <ChatView />}
     </main>
   )
 }

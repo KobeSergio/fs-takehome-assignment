@@ -1,4 +1,4 @@
-.PHONY: changes db-up migrate seed seed-reset api test explain zip up down logs reset-db up-scaled down-scaled loadtest-smoke loadtest-load loadtest-stress
+.PHONY: embed changes db-up migrate seed seed-reset api test explain zip up down logs reset-db up-scaled down-scaled loadtest-smoke loadtest-load loadtest-stress
 
 # Full stack in containers: db -> migrate (schema + seed if empty) -> api :8000 -> frontend :5173
 up:
@@ -33,6 +33,10 @@ seed:
 
 seed-reset:
 	cd backend && uv run python -m seed --reset
+
+# Build/refresh product embeddings for the chatbot (downloads the model on first run)
+embed:
+	cd backend && uv run python -m app.embed
 
 api:
 	cd backend && uv run uvicorn app.main:app --reload

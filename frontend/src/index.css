@@ -33,3 +33,11 @@ button.link { border: 0; background: none; color: #1c4fd8; text-decoration: unde
 .rank { width: 2.5rem; color: #666; }
 .bs-name { flex: 1; }
 .units { color: #444; }
+.chat-log { list-style: none; padding: 0; display: grid; gap: 10px; }
+.bubble { max-width: 90%; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid #dde1e6; }
+.bubble.user { justify-self: end; background: #e8eefc; border-color: #c9d6f7; }
+.bubble-text { white-space: pre-wrap; }
+.notice { margin-top: 6px; }
+.bubble .cards { margin: 8px 0 0; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input { flex: 1; }

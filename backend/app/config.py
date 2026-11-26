@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     # Seconds to cache the bestsellers response in-process (0 disables; enabled in the "scaled" profile).
     bestsellers_cache_ttl: int = 0
+    # Chatbot (stage C). Without an API key the endpoint answers with a templated, retrieval-only reply.
+    anthropic_api_key: str | None = None
+    chat_model: str = "claude-sonnet-5-5"
+    chat_top_k: int = 5
     cors_origins: list[str] = ["http://localhost:5173"]
 
 

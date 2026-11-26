@@ -1,6 +1,6 @@
 import type { Sort } from './api'
 
-export type View = 'products' | 'bestsellers'
+export type View = 'products' | 'bestsellers' | 'chat'
 
 export const PAGE_SIZES = [10, 20, 50] as const
 export const DAYS_OPTIONS = [7, 30, 90] as const
@@ -34,7 +34,7 @@ export function parseState(search: string): UrlState {
   const p = new URLSearchParams(search)
   const page = Number.parseInt(p.get('page') ?? '', 10)
   return {
-    view: p.get('view') === 'bestsellers' ? 'bestsellers' : 'products',
+    view: p.get('view') === 'bestsellers' ? 'bestsellers' : p.get('view') === 'chat' ? 'chat' : 'products',
     q: p.get('q') ?? '',
     category: p.get('category') ?? '',
     sort: p.get('sort') === 'price_desc' ? 'price_desc' : 'price_asc',

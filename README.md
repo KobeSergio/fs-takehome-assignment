@@ -17,6 +17,7 @@ The database is seeded with ~97k realistic rows. Both endpoints answer in a few 
 | Driver / queries | psycopg 3 via SQLAlchemy 2.0 async, plain SQL files executed with `text()` (no ORM) |
 | Migrations | Alembic, hand-written SQL |
 | Seed | Faker (fixed seed 42), bulk-loaded with `COPY` |
+| Chatbot | LangChain + `langchain-anthropic`, `fastembed` local embeddings, pgvector |
 | Tests | pytest, pytest-asyncio, httpx |
 
 ## Run with Docker
@@ -175,6 +176,39 @@ Import [postman_collection.json](postman_collection.json). It has a `baseUrl` co
 (`http://localhost:8000`) and requests for: health, bestsellers (default and `days=7&limit=5`), search by `q`,
 by category slug, by category id, `price_desc` with pagination (`page=2&page_size=10`) and a combined query.
 Each request includes simple tests (status 200, response shape, filter/sort correctness). Start the API first.
+
+## Chatbot (bonus)
+
+`POST /api/chat` recommends products from the catalog using retrieval-augmented generation (RAG).
+
+```
+user question
+  -> embed locally (fastembed, BAAI/bge-small-en-v1.5, 384-d; runs in a threadpool)
+  -> pgvector cosine search (HNSW index) over product_embeddings, keeping only products with stock > 0
+  -> top 5 with in-stock units and cheapest in-stock price
+  -> Claude (LangChain: prompt | ChatAnthropic | parser) writes a short answer grounded in those products only
+```
+
+- Embeddings live in the same Postgres (`product_embeddings`, migration `0003`). They are built by `make embed`
+  (`python -m app.embed`, idempotent upsert) and automatically by the `migrate` container when the table is empty.
+  The ~130MB model is downloaded once and cached in the `models` Docker volume.
+- Request: `{"messages": [{"role": "user"|"assistant", "content": "..."}]}` (stateless; max 20 messages, 2000 chars each,
+  last message must be from the user). Response: `{"reply", "products": [{id, name, generic_name, category,
+  requires_prescription, in_stock_units, cheapest_price}], "mode": "llm"|"retrieval_only"}`.
+- **Enable the LLM:** `export ANTHROPIC_API_KEY=sk-ant-...` before `docker compose up` (optionally `CHAT_MODEL`,
+  default `claude-sonnet-5-5`). For local development, put the same variables in `backend/.env` (see `.env.example`).
+- **Retrieval-only fallback:** with no key, or if the LLM call fails (the error is logged), the endpoint still answers
+  with a deterministic templated summary of the retrieved products and `"mode": "retrieval_only"`.
+- **Safety rules** (in the system prompt): recommend only retrieved products, flag prescription-only items
+  ("requires a prescription"), never give dosing advice, and point to a pharmacist or physician for medical decisions.
+  The templated fallback applies the same Rx flag and referral.
+
+```bash
+curl -s localhost:8000/api/chat -H 'content-type: application/json' \
+  -d '{"messages":[{"role":"user","content":"allergy medicine for kids"}]}'
+```
+
+The frontend has a Chat tab with the same flow. Design notes: [docs/spec/08-chatbot.md](docs/spec/08-chatbot.md).
 
 ## Data Design
 
@@ -438,9 +472,10 @@ backend/
     main.py            FastAPI app, CORS, lifespan (engine), /health
     db.py              async engine, per-request connection, SQL file loader
     schemas.py         Pydantic response models
-    routers/           analytics.py (bestsellers), products.py (search)
-    queries/           bestsellers.sql, search.sql  (the exact SQL the API and explain script run)
-  alembic/versions/    0001_core_schema.py, 0002_indexes.py
+    routers/           analytics.py (bestsellers), products.py (search), chat.py (RAG chatbot)
+    chat.py, embed.py  chat models/prompt/fallback; local embeddings + `python -m app.embed`
+    queries/           bestsellers.sql, search.sql, chat_retrieval.sql  (the exact SQL the API and explain script run)
+  alembic/versions/    0001_core_schema.py, 0002_indexes.py, 0003_chat_embeddings.py
   seed/                python -m seed (catalog_data.py holds curated names)
   scripts/explain.py   writes docs/explain/*.txt
   scripts/bootstrap.py migrations + seed-if-empty (used by the `migrate` container)

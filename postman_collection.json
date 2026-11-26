@@ -345,6 +345,48 @@
           }
         }
       ]
+    },
+    {
+      "name": "Chat (RAG recommendation)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"something for headache\"\n    }\n  ]\n}"
+        },
+        "description": "Retrieval-augmented product recommendations. mode is 'llm' with ANTHROPIC_API_KEY set, otherwise 'retrieval_only'."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('shape', () => { pm.expect(b).to.have.keys(['reply','products','mode']); });",
+              "pm.test('mode is valid', () => pm.expect(['llm','retrieval_only']).to.include(b.mode));",
+              "pm.test('at most 5 in-stock products', () => { pm.expect(b.products.length).to.be.at.most(5); b.products.forEach(p => pm.expect(p.in_stock_units).to.be.above(0)); });"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

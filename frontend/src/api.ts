@@ -88,3 +88,37 @@ export function searchProducts(p: SearchParams, signal?: AbortSignal) {
 export function fetchBestsellers(days: number, signal?: AbortSignal) {
   return getJson<BestsellersResponse>(`/api/analytics/bestsellers?days=${days}`, signal)
 }
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface ChatProduct {
+  id: number
+  name: string
+  generic_name: string
+  category: string
+  requires_prescription: boolean
+  in_stock_units: number
+  cheapest_price: string
+}
+
+export interface ChatResponse {
+  reply: string
+  products: ChatProduct[]
+  mode: 'llm' | 'retrieval_only'
+}
+
+export async function sendChat(messages: ChatMessage[], signal?: AbortSignal): Promise<ChatResponse> {
+  const res = await fetch(`${API_URL}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages }),
+    signal,
+  })
+  if (!res.ok) {
+    throw new Error(`Request failed (${res.status} ${res.statusText})`)
+  }
+  return (await res.json()) as ChatResponse
+}

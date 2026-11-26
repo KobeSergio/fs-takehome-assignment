@@ -7,6 +7,7 @@ import sys
 
 import psycopg
 
+from app import embed
 from app.config import settings
 
 
@@ -27,6 +28,13 @@ def main() -> int:
         run(sys.executable, "-m", "seed")
     else:
         print("catalog already populated; skipping seed", flush=True)
+    # Embeddings for the chatbot: build once; refresh later with `python -m app.embed`.
+    with psycopg.connect(settings.database_url.replace("postgresql+psycopg://", "postgresql://")) as conn:
+        needs_embeddings = not embed.has_embeddings(conn)
+    if needs_embeddings:
+        run(sys.executable, "-m", "app.embed")
+    else:
+        print("embeddings already built; skipping", flush=True)
     return 0
 
 
