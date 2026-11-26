@@ -1,0 +1,70 @@
+# GET /api/products/search?q=gesic&category=analgesics
+# query file : app/queries/search.sql
+# params     : {'pattern': '%gesic%', 'category_id': None, 'category_slug': 'analgesics', 'sort': 'price_asc', 'limit': 20, 'offset': 0}
+# Execution Time: 0.243 ms
+# generated  : 2026-11-26 10:24 UTC
+
+Sort  (cost=92.88..92.89 rows=1 width=353) (actual time=0.213..0.215 rows=14 loops=1)
+  Sort Key: r.pos
+  Sort Method: quicksort  Memory: 28kB
+  Buffers: shared hit=105
+  CTE matched
+    ->  Nested Loop  (cost=4.77..84.32 rows=1 width=146) (actual time=0.016..0.089 rows=14 loops=1)
+          Join Filter: (p.manufacturer_id = m.id)
+          Rows Removed by Join Filter: 191
+          Buffers: shared hit=63
+          ->  Nested Loop  (cost=4.77..82.76 rows=1 width=127) (actual time=0.014..0.063 rows=14 loops=1)
+                Buffers: shared hit=49
+                ->  Seq Scan on therapeutic_categories c  (cost=0.00..1.15 rows=1 width=34) (actual time=0.002..0.003 rows=1 loops=1)
+                      Filter: (slug = 'analgesics'::text)
+                      Rows Removed by Filter: 11
+                      Buffers: shared hit=1
+                ->  Bitmap Heap Scan on products p  (cost=4.77..81.60 rows=1 width=101) (actual time=0.011..0.057 rows=14 loops=1)
+                      Recheck Cond: (category_id = c.id)
+                      Filter: (name ~~* '%gesic%'::text)
+                      Rows Removed by Filter: 70
+                      Heap Blocks: exact=47
+                      Buffers: shared hit=48
+                      ->  Bitmap Index Scan on products_category_id_idx  (cost=0.00..4.77 rows=83 width=0) (actual time=0.004..0.004 rows=84 loops=1)
+                            Index Cond: (category_id = c.id)
+                            Buffers: shared hit=1
+          ->  Seq Scan on manufacturers m  (cost=0.00..1.25 rows=25 width=27) (actual time=0.000..0.001 rows=15 loops=14)
+                Buffers: shared hit=14
+  CTE ranked
+    ->  WindowAgg  (cost=8.46..8.48 rows=1 width=376) (actual time=0.188..0.193 rows=14 loops=1)
+          Buffers: shared hit=105
+          ->  Sort  (cost=8.46..8.46 rows=1 width=336) (actual time=0.187..0.188 rows=14 loops=1)
+                Sort Key: ((m_2.base_price + v.price_modifier)), m_1.id
+                Sort Method: quicksort  Memory: 28kB
+                Buffers: shared hit=105
+                ->  Nested Loop  (cost=8.37..8.45 rows=1 width=336) (actual time=0.149..0.182 rows=14 loops=1)
+                      Join Filter: (m_1.id = v.product_id)
+                      Rows Removed by Join Filter: 91
+                      Buffers: shared hit=105
+                      ->  CTE Scan on matched m_1  (cost=0.00..0.02 rows=1 width=233) (actual time=0.017..0.018 rows=14 loops=1)
+                            Buffers: shared hit=4
+                      ->  Unique  (cost=8.37..8.38 rows=2 width=79) (actual time=0.009..0.011 rows=8 loops=14)
+                            Buffers: shared hit=101
+                            ->  Sort  (cost=8.37..8.38 rows=2 width=79) (actual time=0.009..0.010 rows=16 loops=14)
+                                  Sort Key: v.product_id, ((m_2.base_price + v.price_modifier)), v.id
+                                  Sort Method: quicksort  Memory: 27kB
+                                  Buffers: shared hit=101
+                                  ->  Nested Loop  (cost=0.28..8.36 rows=2 width=79) (actual time=0.004..0.122 rows=31 loops=1)
+                                        Buffers: shared hit=101
+                                        ->  CTE Scan on matched m_2  (cost=0.00..0.02 rows=1 width=24) (actual time=0.000..0.077 rows=14 loops=1)
+                                              Buffers: shared hit=59
+                                        ->  Index Scan using product_variants_product_id_idx on product_variants v  (cost=0.28..8.31 rows=2 width=52) (actual time=0.002..0.002 rows=2 loops=14)
+                                              Index Cond: (product_id = m_2.id)
+                                              Buffers: shared hit=42
+  ->  Nested Loop Left Join  (cost=0.02..0.07 rows=1 width=353) (actual time=0.205..0.208 rows=14 loops=1)
+        Buffers: shared hit=105
+        ->  Aggregate  (cost=0.02..0.03 rows=1 width=8) (actual time=0.203..0.203 rows=1 loops=1)
+              Buffers: shared hit=105
+              ->  CTE Scan on ranked  (cost=0.00..0.02 rows=1 width=0) (actual time=0.190..0.201 rows=14 loops=1)
+                    Buffers: shared hit=105
+        ->  CTE Scan on ranked r  (cost=0.00..0.03 rows=1 width=345) (actual time=0.001..0.003 rows=14 loops=1)
+              Filter: ((pos > '0'::smallint) AND (pos <= '20'::smallint))
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.257 ms
+Execution Time: 0.243 ms

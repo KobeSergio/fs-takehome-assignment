@@ -1,0 +1,77 @@
+# GET /api/products/search?q=gesic  [DIAGNOSTIC: SET enable_seqscan = off]
+# query file : app/queries/search.sql
+# params     : {'pattern': '%gesic%', 'category_id': None, 'category_slug': None, 'sort': 'price_asc', 'limit': 20, 'offset': 0}
+# Execution Time: 0.655 ms
+# generated  : 2026-11-26 10:24 UTC
+
+Sort  (cost=245.16..245.17 rows=1 width=353) (actual time=0.583..0.585 rows=14 loops=1)
+  Sort Key: r.pos
+  Sort Method: quicksort  Memory: 28kB
+  Buffers: shared hit=109
+  CTE matched
+    ->  Nested Loop  (cost=132.45..179.87 rows=9 width=146) (actual time=0.480..0.504 rows=14 loops=1)
+          Buffers: shared hit=67
+          ->  Nested Loop  (cost=132.30..167.58 rows=9 width=127) (actual time=0.478..0.492 rows=14 loops=1)
+                Buffers: shared hit=45
+                ->  Bitmap Heap Scan on products p  (cost=132.16..158.73 rows=9 width=101) (actual time=0.472..0.482 rows=14 loops=1)
+                      Recheck Cond: (name ~~* '%gesic%'::text)
+                      Heap Blocks: exact=12
+                      Buffers: shared hit=43
+                      ->  Bitmap Index Scan on products_name_trgm_idx  (cost=0.00..132.16 rows=9 width=0) (actual time=0.468..0.468 rows=14 loops=1)
+                            Index Cond: (name ~~* '%gesic%'::text)
+                            Buffers: shared hit=31
+                ->  Memoize  (cost=0.15..1.50 rows=1 width=34) (actual time=0.000..0.000 rows=1 loops=14)
+                      Cache Key: p.category_id
+                      Cache Mode: logical
+                      Hits: 13  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                      Buffers: shared hit=2
+                      ->  Index Scan using therapeutic_categories_pkey on therapeutic_categories c  (cost=0.14..1.49 rows=1 width=34) (actual time=0.002..0.002 rows=1 loops=1)
+                            Index Cond: (id = p.category_id)
+                            Buffers: shared hit=2
+          ->  Memoize  (cost=0.15..1.50 rows=1 width=27) (actual time=0.001..0.001 rows=1 loops=14)
+                Cache Key: p.manufacturer_id
+                Cache Mode: logical
+                Hits: 3  Misses: 11  Evictions: 0  Overflows: 0  Memory Usage: 2kB
+                Buffers: shared hit=22
+                ->  Index Scan using manufacturers_pkey on manufacturers m  (cost=0.14..1.49 rows=1 width=27) (actual time=0.000..0.000 rows=1 loops=11)
+                      Index Cond: (id = p.manufacturer_id)
+                      Buffers: shared hit=22
+  CTE ranked
+    ->  WindowAgg  (cost=64.63..64.83 rows=9 width=376) (actual time=0.559..0.564 rows=14 loops=1)
+          Buffers: shared hit=109
+          ->  Sort  (cost=64.63..64.65 rows=9 width=336) (actual time=0.558..0.559 rows=14 loops=1)
+                Sort Key: ((m_2.base_price + v.price_modifier)), m_1.id
+                Sort Method: quicksort  Memory: 28kB
+                Buffers: shared hit=109
+                ->  Hash Join  (cost=64.00..64.48 rows=9 width=336) (actual time=0.546..0.553 rows=14 loops=1)
+                      Hash Cond: (v.product_id = m_1.id)
+                      Buffers: shared hit=109
+                      ->  Unique  (cost=63.71..63.81 rows=21 width=79) (actual time=0.032..0.036 rows=14 loops=1)
+                            Buffers: shared hit=42
+                            ->  Sort  (cost=63.71..63.76 rows=21 width=79) (actual time=0.032..0.033 rows=31 loops=1)
+                                  Sort Key: v.product_id, ((m_2.base_price + v.price_modifier)), v.id
+                                  Sort Method: quicksort  Memory: 27kB
+                                  Buffers: shared hit=42
+                                  ->  Nested Loop  (cost=0.28..63.25 rows=21 width=79) (actual time=0.003..0.024 rows=31 loops=1)
+                                        Buffers: shared hit=42
+                                        ->  CTE Scan on matched m_2  (cost=0.00..0.18 rows=9 width=24) (actual time=0.000..0.001 rows=14 loops=1)
+                                        ->  Index Scan using product_variants_product_id_idx on product_variants v  (cost=0.28..6.98 rows=2 width=52) (actual time=0.001..0.001 rows=2 loops=14)
+                                              Index Cond: (product_id = m_2.id)
+                                              Buffers: shared hit=42
+                      ->  Hash  (cost=0.18..0.18 rows=9 width=233) (actual time=0.511..0.511 rows=14 loops=1)
+                            Buckets: 1024  Batches: 1  Memory Usage: 11kB
+                            Buffers: shared hit=67
+                            ->  CTE Scan on matched m_1  (cost=0.00..0.18 rows=9 width=233) (actual time=0.480..0.509 rows=14 loops=1)
+                                  Buffers: shared hit=67
+  ->  Nested Loop Left Join  (cost=0.20..0.45 rows=1 width=353) (actual time=0.574..0.578 rows=14 loops=1)
+        Buffers: shared hit=109
+        ->  Aggregate  (cost=0.20..0.21 rows=1 width=8) (actual time=0.573..0.573 rows=1 loops=1)
+              Buffers: shared hit=109
+              ->  CTE Scan on ranked  (cost=0.00..0.18 rows=9 width=0) (actual time=0.561..0.571 rows=14 loops=1)
+                    Buffers: shared hit=109
+        ->  CTE Scan on ranked r  (cost=0.00..0.23 rows=1 width=345) (actual time=0.001..0.003 rows=14 loops=1)
+              Filter: ((pos > '0'::smallint) AND (pos <= '20'::smallint))
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.242 ms
+Execution Time: 0.655 ms

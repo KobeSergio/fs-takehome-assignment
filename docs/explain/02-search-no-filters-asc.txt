@@ -1,0 +1,75 @@
+# GET /api/products/search
+# query file : app/queries/search.sql
+# params     : {'pattern': None, 'category_id': None, 'category_slug': None, 'sort': 'price_asc', 'limit': 20, 'offset': 0}
+# Execution Time: 3.852 ms
+# generated  : 2026-11-26 10:24 UTC
+
+Sort  (cost=549.54..549.55 rows=5 width=353) (actual time=3.780..3.785 rows=20 loops=1)
+  Sort Key: r.pos
+  Sort Method: quicksort  Memory: 29kB
+  Buffers: shared hit=113
+  CTE matched
+    ->  Hash Join  (cost=2.83..91.45 rows=1000 width=146) (actual time=0.017..0.367 rows=1000 loops=1)
+          Hash Cond: (p.manufacturer_id = m.id)
+          Buffers: shared hit=74
+          ->  Hash Join  (cost=1.27..86.82 rows=1000 width=127) (actual time=0.007..0.248 rows=1000 loops=1)
+                Hash Cond: (p.category_id = c.id)
+                Buffers: shared hit=73
+                ->  Seq Scan on products p  (cost=0.00..82.00 rows=1000 width=101) (actual time=0.001..0.079 rows=1000 loops=1)
+                      Buffers: shared hit=72
+                ->  Hash  (cost=1.12..1.12 rows=12 width=34) (actual time=0.003..0.004 rows=12 loops=1)
+                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                      Buffers: shared hit=1
+                      ->  Seq Scan on therapeutic_categories c  (cost=0.00..1.12 rows=12 width=34) (actual time=0.001..0.002 rows=12 loops=1)
+                            Buffers: shared hit=1
+          ->  Hash  (cost=1.25..1.25 rows=25 width=27) (actual time=0.007..0.007 rows=25 loops=1)
+                Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                Buffers: shared hit=1
+                ->  Seq Scan on manufacturers m  (cost=0.00..1.25 rows=25 width=27) (actual time=0.002..0.004 rows=25 loops=1)
+                      Buffers: shared hit=1
+  CTE ranked
+    ->  WindowAgg  (cost=387.97..410.47 rows=1000 width=376) (actual time=2.919..3.207 rows=1000 loops=1)
+          Buffers: shared hit=113
+          ->  Sort  (cost=387.97..390.47 rows=1000 width=336) (actual time=2.913..2.958 rows=1000 loops=1)
+                Sort Key: ch.effective_price, m_1.id
+                Sort Method: quicksort  Memory: 260kB
+                Buffers: shared hit=113
+                ->  Hash Join  (cost=315.51..338.14 rows=1000 width=336) (actual time=2.341..2.575 rows=1000 loops=1)
+                      Hash Cond: (m_1.id = ch.product_id)
+                      Buffers: shared hit=110
+                      ->  CTE Scan on matched m_1  (cost=0.00..20.00 rows=1000 width=233) (actual time=0.017..0.067 rows=1000 loops=1)
+                            Buffers: shared hit=3
+                      ->  Hash  (cost=303.01..303.01 rows=1000 width=79) (actual time=2.322..2.323 rows=1000 loops=1)
+                            Buckets: 1024  Batches: 1  Memory Usage: 96kB
+                            Buffers: shared hit=107
+                            ->  Subquery Scan on ch  (cost=281.07..303.01 rows=1000 width=79) (actual time=1.908..2.210 rows=1000 loops=1)
+                                  Buffers: shared hit=107
+                                  ->  Unique  (cost=281.07..293.01 rows=1000 width=79) (actual time=1.907..2.124 rows=1000 loops=1)
+                                        Buffers: shared hit=107
+                                        ->  Sort  (cost=281.07..287.04 rows=2388 width=79) (actual time=1.907..1.983 rows=2388 loops=1)
+                                              Sort Key: v.product_id, ((m_2.base_price + v.price_modifier)), v.id
+                                              Sort Method: quicksort  Memory: 286kB
+                                              Buffers: shared hit=107
+                                              ->  Hash Join  (cost=89.73..147.08 rows=2388 width=79) (actual time=0.419..1.450 rows=2388 loops=1)
+                                                    Hash Cond: (m_2.id = v.product_id)
+                                                    Buffers: shared hit=107
+                                                    ->  CTE Scan on matched m_2  (cost=0.00..20.00 rows=1000 width=24) (actual time=0.000..0.643 rows=1000 loops=1)
+                                                          Buffers: shared hit=71
+                                                    ->  Hash  (cost=59.88..59.88 rows=2388 width=52) (actual time=0.416..0.417 rows=2388 loops=1)
+                                                          Buckets: 4096  Batches: 1  Memory Usage: 229kB
+                                                          Buffers: shared hit=36
+                                                          ->  Seq Scan on product_variants v  (cost=0.00..59.88 rows=2388 width=52) (actual time=0.002..0.189 rows=2388 loops=1)
+                                                                Buffers: shared hit=36
+  ->  Nested Loop Left Join  (cost=22.50..47.56 rows=5 width=353) (actual time=3.683..3.774 rows=20 loops=1)
+        Buffers: shared hit=113
+        ->  Aggregate  (cost=22.50..22.51 rows=1 width=8) (actual time=3.681..3.681 rows=1 loops=1)
+              Buffers: shared hit=113
+              ->  CTE Scan on ranked  (cost=0.00..20.00 rows=1000 width=0) (actual time=2.921..3.630 rows=1000 loops=1)
+                    Buffers: shared hit=113
+        ->  CTE Scan on ranked r  (cost=0.00..25.00 rows=5 width=345) (actual time=0.001..0.089 rows=20 loops=1)
+              Filter: ((pos > '0'::smallint) AND (pos <= '20'::smallint))
+              Rows Removed by Filter: 980
+Planning:
+  Buffers: shared hit=97
+Planning Time: 0.298 ms
+Execution Time: 3.852 ms
