@@ -10,7 +10,7 @@ Command: `python -m seed` (wrapped as `make seed`).
 - **Realistic names** [Δ] *(CR-008)*: curated generic names per category (e.g. Analgesics → Paracetamol, Ibuprofen, Mefenamic Acid…) + brand names synthesized from syllable stems so `q` searches return meaningful partial matches.
 - **Template descriptions** [Δ] *(CR-008)*: per-category indication templates + dosage form + Faker variety (makes search and RAG meaningful).
 - Variants: realistic labels (strength × form × pack size); `price_modifier` chosen so effective price stays ≥ 0; stock 0–5,000 with ~5% out of stock.
-- ~25% of products `requires_prescription = true` (higher for Antibiotics / Antihypertensives / Antidiabetics / Cardiovascular).
+- `requires_prescription` comes from a per-generic flag in the curated catalog (antibiotics, antihypertensives, antidiabetics, statins etc. are Rx; OTC analgesics, antihistamines, vitamins etc. are not) *(CR-019)*. This yields roughly half of products Rx-only (51.4% with seed 42), not the originally planned ~25%.
 - Orders: `created_at` uniform over the last 90 days with mild business-hours weighting; status 70/20/10 completed/pending/cancelled.
 - Order items: 1–7 distinct variants per order (avg ≈ 3.75); variant chosen by **Zipf-skewed popularity** [Δ] *(CR-009)* so bestsellers are meaningful; quantity 1–10.
 - `unit_price` = current effective price × random drift in [0.90, 1.10] [Δ] *(CR-010)* (demonstrates the historical-price snapshot).
@@ -29,6 +29,7 @@ Prevents silent duplication; `--reset` is explicit.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-019 | 2026-11-26 | — | Rx share follows curated per-generic flags (~51%) instead of a flat ~25% | Realism: whether a drug needs a prescription is a property of the drug, not random | — |
 | CR-011 | 2026-11-26 | — | `--reset` guard | Re-running must never double the data | — |
 | CR-010 | 2026-11-26 | — | `unit_price` drift ±10% from current price | Makes the price snapshot (D-01.1) observable | — |
 | CR-009 | 2026-11-26 | — | Zipf-skewed variant popularity | Bestsellers stand out like real sales | — |
