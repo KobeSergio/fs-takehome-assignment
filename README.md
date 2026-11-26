@@ -382,13 +382,13 @@ Primary keys and unique constraints (`name`, `slug`, `sku`, `(manufacturer_id, n
 
 ## Tests
 
-Backend: 52 pytest cases (51 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
+Backend: 55 pytest cases (54 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
 database, so expected results are exact and the demo data is never touched. Run with `make test`. Frontend: 9 vitest
 cases, run with `cd frontend && npm test -- --run`.
 
 | File | Cases | What is verified | Negative / edge cases |
 |---|---|---|---|
-| `backend/tests/test_bestsellers.py` | 15 | Ranking per category, ranks restart per category, units summed across variants and orders, a single order with two variants, `days` and `limit` params, tie-break by name, TTL cache (hit within TTL, keyed by params, expiry, disabled) | Pending and cancelled orders excluded; order just outside the window excluded; category with no sales returned with an empty list; `days=0/36501`, `limit=0/101`, `days=x` return 422 |
+| `backend/tests/test_bestsellers.py` | 18 | Ranking per category, ranks restart per category, units summed across variants and orders, a single order with two variants, `days` and `limit` params, tie-break by name, TTL cache (hit within TTL, keyed by params, expiry, disabled, size bounded, expired entries dropped) | Pending and cancelled orders excluded; order just outside the window excluded; category with no sales returned with an empty list; `days=0/36501`, `limit=0/101`, `days=x` return 422 |
 | `backend/tests/test_search.py` | 15 | Case-insensitive substring match, category by id or slug, effective-price sort both directions, cheapest variant used (including a negative modifier), price and variant tie-breaks, pagination, default page size, response shape | `%`, `_` and `\` matched literally (no wildcard injection); unknown category returns an empty page; products without variants excluded; `sort=newest`, `page=0`, `page_size=0/101`, `page=x` return 422 |
 | `backend/tests/test_chat.py` | 19 | Retrieval ordered by similarity, top-k limit, Rx flag in products and reply, LLM mode used when a key is set, history trimmed before the LLM call; real 384-d embedder (skipped unless `RUN_EMBED_TESTS=1`) | Out-of-stock variants never retrieved; no matches still answers; LLM error falls back to retrieval-only; 7 malformed bodies (empty, no messages, last message not from user, blank, bad role, too long, too many) return 422; rate limit returns 429 with `Retry-After` |
 | `backend/tests/test_smoke_seeded.py` | 3 | Bestsellers and search on the real seeded data respond in well under one second | |

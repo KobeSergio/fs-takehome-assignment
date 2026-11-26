@@ -220,3 +220,23 @@ async def test_cache_disabled_hits_db_every_time(client, make, cache_ttl):
     await make.sale(1, 100)
     second = await client.get(URL)
     assert by_slug(second.json())["analgesics"][0]["units_sold"] == 105
+
+
+async def test_cache_size_is_bounded(client, make, cache_ttl, monkeypatch):
+    # CR-028: many distinct `days` values must not grow the cache without limit.
+    cache_ttl(60)
+    monkeypatch.setattr(analytics, "MAX_CACHE_ENTRIES", 3)
+    await _seed_one_sale(make, 5)
+    for days in range(1, 11):
+        assert (await client.get(URL, params={"days": days})).status_code == 200
+    assert len(analytics._cache) == 3
+    assert set(analytics._cache) == {(8, 10), (9, 10), (10, 10)}  # oldest entries evicted first
+
+
+async def test_expired_entries_are_dropped_on_insert(client, make, cache_ttl, monkeypatch):
+    cache_ttl(60)
+    await _seed_one_sale(make, 5)
+    await client.get(URL, params={"days": 1})
+    analytics._cache[(1, 10)] = (0.0, analytics._cache[(1, 10)][1])  # force expiry
+    await client.get(URL, params={"days": 2})
+    assert set(analytics._cache) == {(2, 10)}
