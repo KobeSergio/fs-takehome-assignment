@@ -16,5 +16,46 @@ services:
       timeout: 3s
       retries: 30
 
+  # One-shot: schema migrations, then seed only when the database is empty.
+  migrate:
+    build: ./backend
+    command: ["python", "-m", "scripts.bootstrap"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://pharma:pharma@db:5432/pharma
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  # Baseline: one uvicorn worker, no bestsellers cache.
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://pharma:pharma@db:5432/pharma
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:

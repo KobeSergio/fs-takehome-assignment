@@ -1,4 +1,19 @@
-.PHONY: changes db-up migrate seed seed-reset api test explain zip
+.PHONY: changes db-up migrate seed seed-reset api test explain zip up down logs reset-db
+
+# Full stack in containers: db -> migrate (schema + seed if empty) -> api :8000 -> frontend :5173
+up:
+	docker compose up -d --build
+
+down:
+	docker compose --profile scaled down
+
+logs:
+	docker compose --profile scaled logs -f --tail=100
+
+# Removes this project's containers AND its named volume (pgdata), then rebuilds from scratch.
+reset-db:
+	docker compose --profile scaled down -v
+	docker compose up -d --build
 
 db-up:
 	docker compose up -d db
