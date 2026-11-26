@@ -1,0 +1,16 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # SQLAlchemy URL using the psycopg 3 driver (works for both sync and async engines).
+    database_url: str = "postgresql+psycopg://pharma:pharma@localhost:5432/pharma"
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    # Seconds to cache the bestsellers response in-process (0 disables; enabled in the "scaled" profile).
+    bestsellers_cache_ttl: int = 0
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+
+settings = Settings()

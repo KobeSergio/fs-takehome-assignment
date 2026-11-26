@@ -31,7 +31,7 @@ Response:
 }
 ```
 
-SQL shape: CTE filtering completed orders in window → join order_items → variants → products, group by product → window function rank → `RIGHT JOIN` categories → aggregate to JSON per category in Python.
+SQL shape: CTE filtering completed orders in window → join order_items → variants → products, group by product → window function rank → `LEFT JOIN` from categories (equivalent to the `RIGHT JOIN` formulation) *(CR-020)* → aggregate to JSON per category in Python.
 
 ## `GET /api/products/search`
 
@@ -64,7 +64,7 @@ Response:
 ```
 Money fields serialized as strings (exact decimals).
 
-SQL shape: filter products (trgm + category) → `DISTINCT ON (product_id)` over variants ordered by effective price to pick the cheapest variant → `count(*) OVER ()` for total → ORDER BY price + id → LIMIT/OFFSET.
+SQL shape: filter products (trgm + category) → `DISTINCT ON (product_id)` over variants ordered by effective price to pick the cheapest variant → `ROW_NUMBER()` by price + id, page selected by position, total from a `count(*)` over the same set joined with `LEFT JOIN` so the total is still returned for a page past the end *(CR-020)*.
 
 
 ## Decisions
@@ -91,6 +91,7 @@ Preserves exact decimals; JSON floats would not.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-020 | 2026-11-26 | — | SQL shapes: categories `LEFT JOIN`; search total via count subquery + position window | Same results; total stays correct on out-of-range pages in a single statement | — |
 | CR-007 | 2026-11-26 | — | Bestsellers response grouped per category; empty categories included | Client renders one section per category without regrouping | — |
 | CR-006 | 2026-11-26 | — | Search `q` optional | Browse by category without a search term | — |
 | CR-005 | 2026-11-26 | — | Bestsellers `days` and `limit` params (defaults 30/10) | Same endpoint for other windows/top-N | — |
