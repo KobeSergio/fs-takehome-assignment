@@ -159,7 +159,7 @@ Effective price = `products.base_price + product_variants.price_modifier`. It mu
 | `products USING GIN (name gin_trgm_ops)` (`pg_trgm`) | Search `q` — case-insensitive substring `ILIKE '%q%'` |
 | `products (category_id)` | Search category filter; bestsellers join to category |
 | `products (manufacturer_id)` | FK integrity checks on manufacturer delete |
-| `product_variants (product_id) INCLUDE (price_modifier)` | Search: cheapest-variant `MIN()` per product as an index-only scan |
+| `product_variants (product_id) INCLUDE (price_modifier, id)` *(CR-018)* | Search: cheapest variant per product (price and tiebreak id) read as an index-only scan |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers: only completed orders in the 30-day window |
 | `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Bestsellers: order → items join with quantity, index-only; also enforces one line per variant per order |
 | `order_items (variant_id)` | FK integrity checks on variant delete |
@@ -207,6 +207,7 @@ A CHECK cannot reference another table. Enforced by the seed (and any future wri
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-018 | 2026-11-26 | — | Variant index INCLUDE list extended with `id` | Cheapest-variant tiebreak (lowest variant id) can be read from the index alone | — |
 | CR-004 | 2026-11-26 | — | `updated_at` on all mutable tables via trigger | Audit when catalog/order rows last changed | — |
 | CR-003 | 2026-11-26 | — | `UNIQUE (order_id, variant_id)` on order_items | One line per SKU per order; prevents double counting | — |
 | CR-002 | 2026-11-26 | — | Category `slug` column, must contain a letter | `category` param accepts id or slug without ambiguity | — |
