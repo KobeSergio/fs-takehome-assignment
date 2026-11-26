@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import settings
-from app.db import get_conn
+from app.db import get_conn, get_conn_opener
 from app.main import app
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -68,6 +68,7 @@ async def client(engine):
             yield conn
 
     app.dependency_overrides[get_conn] = override_conn
+    app.dependency_overrides[get_conn_opener] = lambda: engine.connect
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

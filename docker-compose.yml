@@ -57,5 +57,57 @@ services:
       api:
         condition: service_healthy
 
+  # ---- profile "scaled" (see docs/spec/07-scaling.md) ----
+  # Transaction pooling: many client connections multiplexed onto few Postgres connections.
+  pgbouncer:
+    profiles: ["scaled"]
+    image: edoburu/pgbouncer:latest
+    environment:
+      DB_HOST: db
+      DB_USER: pharma
+      DB_PASSWORD: pharma
+      DB_NAME: pharma
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      MAX_CLIENT_CONN: "400"
+      DEFAULT_POOL_SIZE: "20"
+      ADMIN_USERS: pharma
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # gunicorn + N uvicorn workers. Per-worker pool: 4 workers x (3 + 2 overflow) = at most 20 client
+  # connections, well under pgbouncer MAX_CLIENT_CONN, multiplexed onto DEFAULT_POOL_SIZE=20 server connections.
+  api-scaled:
+    profiles: ["scaled"]
+    build: ./backend
+    command: ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "--keep-alive", "30"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://pharma:pharma@pgbouncer:5432/pharma
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-4}
+      DB_POOL_SIZE: "3"
+      DB_MAX_OVERFLOW: "2"
+      BESTSELLERS_CACHE_TTL: "60"
+    ports:
+      - "8001:8000"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits: {cpus: "4.0", memory: 1G}
+
 volumes:
   pgdata:

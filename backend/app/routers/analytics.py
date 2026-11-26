@@ -1,24 +1,58 @@
+import asyncio
+import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncConnection
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.db import get_conn, load_sql
+from app.config import settings
+from app.db import get_conn_opener, load_sql
 from app.schemas import BestsellerCategory, BestsellerProduct, BestsellersResponse
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
+# In-process TTL cache keyed by (days, limit); per worker process. Disabled when the TTL is 0.
+_cache: dict[tuple[int, int], tuple[float, BestsellersResponse]] = {}
+_cache_lock = asyncio.Lock()  # one refill at a time, so an expired key does not stampede the DB
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
+
+def _fresh(key: tuple[int, int]) -> BestsellersResponse | None:
+    hit = _cache.get(key)
+    return hit[1] if hit and hit[0] > time.monotonic() else None
+
 
 @router.get("/bestsellers", response_model=BestsellersResponse)
 async def bestsellers(
-    conn: Annotated[AsyncConnection, Depends(get_conn)],
+    response: Response,
+    open_conn: Annotated[object, Depends(get_conn_opener)],
     days: Annotated[int, Query(ge=1, le=365)] = 30,
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> BestsellersResponse:
-    result = await conn.execute(load_sql("bestsellers"), {"days": days, "limit": limit})
+    ttl = settings.bestsellers_cache_ttl
+    if ttl <= 0:
+        return await _query(open_conn, days, limit)
+    response.headers["Cache-Control"] = f"public, max-age={ttl}"
+    key = (days, limit)
+    if (cached := _fresh(key)) is not None:
+        return cached
+    async with _cache_lock:
+        if (cached := _fresh(key)) is not None:  # another request refilled while we waited
+            return cached
+        body = await _query(open_conn, days, limit)
+        _cache[key] = (time.monotonic() + ttl, body)
+        return body
+
+
+async def _query(open_conn, days: int, limit: int) -> BestsellersResponse:
+    async with open_conn() as conn:
+        result = await conn.execute(load_sql("bestsellers"), {"days": days, "limit": limit})
+        rows = result.mappings().all()
     # Rows arrive ordered by category, so group them in one pass.
     categories: dict[int, BestsellerCategory] = {}
-    for row in result.mappings():
+    for row in rows:
         cat = categories.setdefault(
             row["category_id"],
             BestsellerCategory(

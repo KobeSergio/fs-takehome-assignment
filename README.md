@@ -19,7 +19,28 @@ The database is seeded with ~97k realistic rows. Both endpoints answer in a few 
 | Seed | Faker (fixed seed 42), bulk-loaded with `COPY` |
 | Tests | pytest, pytest-asyncio, httpx |
 
-## Quick start
+## Run with Docker
+
+Prerequisites: Docker only.
+
+```bash
+docker compose up --build        # or: make up   (detached)
+```
+
+This starts, in order: `db` (PostgreSQL 16 + pgvector), `migrate` (one-shot: `alembic upgrade head`, then seeds only if
+the database is empty, so re-running is safe), `api` (http://localhost:8000, docs at `/docs`) and `frontend`
+(http://localhost:5173). The first run takes a few minutes to build images and seed ~97k rows.
+
+```bash
+make logs        # follow logs
+make down        # stop and remove containers (data volume is kept)
+make reset-db    # also delete this project's database volume, then rebuild and reseed
+make up-scaled   # add the scaled profile: PgBouncer + gunicorn workers on http://localhost:8001
+```
+
+The frontend bundle embeds the API URL at build time (`VITE_API_URL`, default `http://localhost:8000`).
+
+## Local development (without Docker for the app)
 
 Prerequisites: Docker, [uv](https://docs.astral.sh/uv/).
 
@@ -40,7 +61,8 @@ uv run python scripts/explain.py    # regenerate docs/explain/*.txt
 ```
 
 The same steps are available from the repo root as `make db-up`, `make migrate`, `make seed`, `make seed-reset`,
-`make api`, `make test`, `make explain`. `make zip` builds `submission.zip` from the committed files.
+`make api`, `make test`, `make explain`, `make up`/`down`/`logs`/`reset-db`, and the load tests as
+`make loadtest-smoke|load|stress TARGET=baseline|scaled`. `make zip` builds `submission.zip` from the committed files.
 
 Configuration is read from environment variables or `backend/.env`: `DATABASE_URL`
 (default `postgresql+psycopg://pharma:pharma@localhost:5432/pharma`), `TEST_DATABASE_URL` for the test suite
@@ -327,6 +349,87 @@ Highlights: bestsellers uses the partial index on completed orders; search uses 
 trigram GIN index being used (`docs/explain/07-*.txt`), so it is ready for a larger catalog. End-to-end HTTP responses
 were between 3 and 25 ms.
 
+## Scaling to 16,384 concurrent users
+
+**Concurrent users are not requests per second.** A user who clicks about once every 5 seconds produces 0.2 req/s, so
+16,384 users x 0.2 req/s is about 3,300 req/s. That is the number the system has to serve, and it is what the load test
+models. The target is "3,300 req/s with p95 under 300 ms and under 1% errors".
+
+### What was built
+
+| Piece | Where | Why |
+|---|---|---|
+| Multi-worker server | `api-scaled`: gunicorn with `uvicorn.workers.UvicornWorker`, `WEB_CONCURRENCY` workers (default 4) | One Python process uses one core; workers use the cores the container has |
+| Per-worker pool sizing | `DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=2` per worker | 4 workers x (3 + 2) = 20 client connections at most, well below PgBouncer `MAX_CLIENT_CONN` (400) |
+| PgBouncer, transaction pooling | `pgbouncer` service, `DEFAULT_POOL_SIZE=20` | Many client connections share 20 Postgres connections; Postgres connections are expensive (a process each) |
+| Bestsellers TTL cache | in-process, key `(days, limit)`, `BESTSELLERS_CACHE_TTL=60`, plus `Cache-Control: public, max-age=60` | The heaviest query, identical for everyone and tolerant of a minute of staleness; browsers and CDNs can also cache it |
+
+Rule of thumb for the pool math: `workers x (pool_size + max_overflow)` must stay under PgBouncer's `max_client_conn`,
+and PgBouncer's `default_pool_size` (real Postgres connections) must stay far under Postgres `max_connections`. When
+replicas are added, multiply by the replica count. Transaction pooling forbids server-side prepared statements, so the
+engine is created with `prepare_threshold=None` (it also keeps the trigram index usable for `q`).
+
+The baseline profile (`api`, port 8000) keeps one worker, a direct connection and no cache so the difference is
+measurable. Profiles and parameters are in [docker-compose.yml](docker-compose.yml) and
+[docs/spec/07-scaling.md](docs/spec/07-scaling.md).
+
+### Measured results
+
+k6 (`loadtest/`, run via the `grafana/k6` image): 80% search with random `q`/category/sort/page, 20% bestsellers.
+Full commands, environment and raw detail: [loadtest/RESULTS.md](loadtest/RESULTS.md).
+
+| Scenario | Baseline (1 worker, direct) | Scaled (4 workers + PgBouncer + cache) |
+|---|---|---|
+| Open model, 400 req/s target | p95 22 ms, p99 98 ms, 0% errors | p95 3 ms, p99 4 ms, 0% errors |
+| Open model, 2,000 req/s target | not run (saturates first) | p95 221 ms, p99 340 ms, 0% errors (pass) |
+| Open model, 3,000 req/s target | not run | p95 345 ms, 2,500 req/s achieved (p95 threshold fails) |
+| Open model, 3,300 req/s target (16,384 users) | 593 req/s achieved, p95 10.5 s, 229k dropped (fail) | 2,198 req/s achieved, p95 1.9 s (fail) |
+| Closed model stress | not run | ~3,700 req/s at 400 VUs with p95 168 ms; p95 crosses 300 ms around 700-800 VUs |
+
+Honest reading: on a laptop where the load generator, the database and the API share one Docker VM (8 GB, shared with
+other containers), the scaled profile is roughly 3.5-6x the baseline and holds about 2,000 req/s inside the latency
+budget, but the full 3,300 req/s open-model target was **not** reached. The API container is CPU-bound at its 4-CPU
+limit and Postgres uses over two cores. Reaching the target needs more API replicas and a separate generator host.
+
+**Open vs closed model.** The load test uses an open model (`ramping-arrival-rate`): requests arrive at a fixed rate
+regardless of how fast the server answers, like real users who do not wait for each other. When the server slows down,
+requests pile up and latency explodes, which is what a real incident looks like. A closed model (fixed VUs, each waiting
+for its previous response) self-throttles: slow responses lower the request rate and hide the problem. It is still
+useful to find the maximum sustainable throughput, which is why the stress test uses ramping VUs.
+
+### What would come next (described only, not built)
+
+- **Read replicas.** Route reads (search, bestsellers) to streaming replicas, writes to the primary; pool through
+  PgBouncer per replica. Trade-off: replication lag.
+- **Shared cache (Redis).** The in-process cache is per worker and per replica, so with N workers the database sees up to
+  N refreshes per TTL and caches differ slightly. A Redis cache gives one shared entry and also fits cached search
+  pages. Trade-off: another service and a network hop.
+- **Stored `min_effective_price` + keyset pagination.** Search currently computes the cheapest variant per matched
+  product and pages with `OFFSET`, which gets slower on deep pages. Storing `min_effective_price` on `products`
+  (maintained when variants change) allows an index on it and seek-style paging:
+
+  ```sql
+  -- index: (min_effective_price, id); the client passes the last row of the previous page
+  SELECT id, name, min_effective_price
+  FROM products
+  WHERE category_id = :category_id
+    AND (min_effective_price, id) > (:last_price, :last_id)   -- use < for price_desc
+  ORDER BY min_effective_price, id
+  LIMIT :limit;
+  ```
+
+  Trade-off: no random access to "page 37" and no cheap total count (a separate cached count is needed); the stored
+  column must be kept consistent with variant price changes.
+- **Bestsellers materialized view.** Pre-aggregate sales per day and product so the endpoint reads a small table; see the
+  `daily_product_sales` example in [Data Design](#modeling-decisions). Trade-off: stale between refreshes.
+- **Horizontal API replicas behind a load balancer.** The API is stateless, so run N containers (or pods) behind
+  nginx/Envoy/a cloud load balancer, with PgBouncer sized for the total client connection count; autoscale on CPU.
+- **CDN for images.** Product images are already served from a separate image host; a CDN in front gives edge caching and
+  keeps image traffic off the API entirely. `Cache-Control` on bestsellers lets the same CDN absorb that endpoint too.
+- **Distributed load generation.** A single k6 process on the same host as the system under test is itself a
+  bottleneck at this rate. Use dedicated generator machines, the k6 Operator on Kubernetes, or Grafana Cloud k6 to
+  generate 3,300+ req/s from several nodes.
+
 ## Project structure
 
 ```
@@ -340,13 +443,16 @@ backend/
   alembic/versions/    0001_core_schema.py, 0002_indexes.py
   seed/                python -m seed (catalog_data.py holds curated names)
   scripts/explain.py   writes docs/explain/*.txt
+  scripts/bootstrap.py migrations + seed-if-empty (used by the `migrate` container)
+  Dockerfile           API image (also used for the scaled profile)
   tests/               pytest suite (pharma_test DB) + seeded-DB smoke test
 docs/
   spec/                specification and change history
   explain/             EXPLAIN (ANALYZE, BUFFERS) dumps and analysis
   seed-summary.txt     seed output
 postman_collection.json
-docker-compose.yml     PostgreSQL service
+docker-compose.yml     db, migrate, api, frontend; `scaled` profile: pgbouncer, api-scaled
+loadtest/              k6 scripts (smoke, load, stress), RESULTS.md
 Makefile
 ```
 

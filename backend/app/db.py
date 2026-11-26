@@ -32,3 +32,8 @@ def load_sql(name: str):
 async def get_conn(request: Request) -> AsyncIterator[AsyncConnection]:
     async with request.app.state.engine.connect() as conn:
         yield conn
+
+
+def get_conn_opener(request: Request):
+    """Return the engine's `connect` callable, so a handler can skip the DB entirely on a cache hit."""
+    return request.app.state.engine.connect

@@ -19,3 +19,7 @@ notes/
 .remember/
 .DS_Store
 *.zip
+
+# k6 raw output (summary markdown is committed in loadtest/RESULTS.md)
+loadtest/results/*
+!loadtest/results/.gitkeep
