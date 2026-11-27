@@ -39,7 +39,7 @@ N_PRODUCTS = 1_000
 N_ORDERS = 20_000
 ORDER_WINDOW_DAYS = 90
 VARIANTS_PER_PRODUCT = ([1, 2, 3, 4], [0.2, 0.3, 0.3, 0.2])  # mean 2.5 -> ~2,500 variants
-ITEMS_PER_ORDER = ([1, 2, 3, 4, 5, 6, 7], [0.16, 0.17, 0.17, 0.16, 0.13, 0.11, 0.10])  # mean ~3.7
+ITEMS_PER_ORDER = ([1, 2, 3, 4, 5, 6, 7], [0.07, 0.11, 0.15, 0.18, 0.19, 0.16, 0.14])  # mean ~4.35 -> ~87k items
 STATUS_WEIGHTS = (["completed", "pending", "cancelled"], [0.70, 0.20, 0.10])
 # Mild business-hours weighting (hour 0..23).
 HOUR_WEIGHTS = [1, 1, 1, 1, 1, 2, 3, 5, 8, 9, 9, 8, 7, 8, 9, 9, 8, 6, 5, 4, 3, 2, 2, 1]
