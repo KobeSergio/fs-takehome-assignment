@@ -105,15 +105,15 @@ It loads in about 11 seconds. Run `make embed` afterwards if you use the chatbot
 | order_items | 86,541 | 747,602 |
 | **Total** | **109,972** | **982,080** |
 
-Measured on the x10 data (`EXPLAIN ANALYZE`, laptop, Docker):
+Measured on the x10 data with the real endpoint SQL (`EXPLAIN ANALYZE`, median of 5 runs, laptop, Docker):
 
 | Query | Execution time | Plan |
 |---|---|---|
-| Bestsellers, 30 days | ~120 ms | Partial index on completed orders, then a parallel hash join over `order_items` |
-| Bestsellers, 1 day | ~40 ms | Switches to an index-only scan on `order_items (order_id, variant_id) INCLUDE (quantity)` |
+| Bestsellers, 30 days | ~85-120 ms | Partial index on completed orders, then a parallel hash join over `order_items` |
+| Bestsellers, 1 day | ~40 ms | Partial index on completed orders; `order_items` is still scanned in parallel |
 | Search, no filters | ~40 ms | Sorts all 10,000 products by cheapest price; the stored-price path below would remove this |
-| Search `q=gesic` (181 matches) | ~8 ms | Sequential scan still wins for a broad pattern |
-| Search for one exact name | ~0.3 ms | Trigram GIN index chosen by default |
+| Search `q=gesic` (181 matches) | ~7 ms | Sequential scan of the 10,000 names; the planner judges it cheaper than the trigram index |
+| Delete a variant with no sales | 0.04 ms | Foreign-key check through `order_items (variant_id)`; 48 ms without that index |
 
 Every endpoint stays far below one second at ten times the size. The x10 profile keeps the brief's ratio of about 3.75
 lines per order, so order items land at ~750k (ten times the brief's 75k); the default profile uses ~4.35 so the
