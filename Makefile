@@ -1,4 +1,4 @@
-.PHONY: embed changes db-up migrate seed seed-reset api test explain zip up down logs reset-db up-scaled down-scaled loadtest-smoke loadtest-load loadtest-stress
+.PHONY: embed changes db-up migrate seed seed-reset seed-x10 api test explain zip up down logs reset-db up-scaled down-scaled loadtest-smoke loadtest-load loadtest-stress
 
 # Full stack in containers: db -> migrate (schema + seed if empty) -> api :8000 -> frontend :5173
 up:
@@ -33,6 +33,10 @@ seed:
 
 seed-reset:
 	cd backend && uv run python -m seed --reset
+
+# 10x the brief's targets (~1M rows: 10k products, 200k orders, ~750k order items). Wipes the database first.
+seed-x10:
+	cd backend && uv run python -m seed --reset --profile x10
 
 # Build/refresh product embeddings for the chatbot (downloads the model on first run)
 embed:

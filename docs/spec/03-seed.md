@@ -4,6 +4,8 @@
 
 Command: `python -m seed` (wrapped as `make seed`).
 
+- *(CR-033)* `--profile x10` (wrapped as `make seed-x10`, always with `--reset`) loads 10x the brief's targets: 250 manufacturers, 10,000 products, ~24k variants, 200,000 orders, ~750k order items (≈3.75 lines per order, the brief's ratio). Categories and regions are unchanged. For load and query-plan testing; the README Seed Summary stays on the default profile.
+
 - Targets: 12 categories, ~6 regions, 25 manufacturers, 1,000 products, ~2,500 variants (1–4 per product), 20,000 orders, ~87,000 order items (the brief's ~75,000 raised so the total clears 100,000 rows) *(CR-030)*.
 - *(CR-011)* Refuses to run on a non-empty DB; `--reset` truncates (RESTART IDENTITY CASCADE) and reseeds. Row counts are identical on every run; only timestamps move with the run date *(CR-026)*.
 - `Faker.seed(42)`, `random.seed(42)` → reproducible.
@@ -29,6 +31,7 @@ Prevents silent duplication; `--reset` is explicit.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-033 | 2026-11-27 | — | `--profile x10` seed profile and `make seed-x10`: 10x manufacturers, products and orders, ~750k order items | See how the queries and indexes behave at ten times the required size | — |
 | CR-030 | 2026-11-27 | — | Items per order raised from ≈3.75 to ≈4.35: ~87k order items, ~110k rows in total (was 96.6k) | The brief asks for approximately 100,000 rows; the seed should not land under that figure | — |
 | CR-026 | 2026-11-26 | — | `--reset` truncates with CASCADE; order timestamps never re-drawn (future times shift back a day) | Reset must work once chatbot tables exist; row counts identical on every run | — |
 | CR-019 | 2026-11-26 | — | Rx share follows curated per-generic flags (~51%) instead of a flat ~25% | Realism: whether a drug needs a prescription is a property of the drug, not random | — |

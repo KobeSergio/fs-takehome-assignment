@@ -1,8 +1,9 @@
 """Seed the database with ~100k rows of representative pharma catalog and sales data.
 
 Usage (from backend/):
-    uv run python -m seed            # fails if data already exists
-    uv run python -m seed --reset    # wipes all tables first
+    uv run python -m seed                          # fails if data already exists
+    uv run python -m seed --reset                  # wipes all tables first
+    uv run python -m seed --reset --profile x10    # 10x the brief's targets (~1M rows), for load and plan testing
 
 Spec: docs/spec/03-seed.md
 """
@@ -34,17 +35,35 @@ from seed.catalog_data import (
 )
 
 SEED = 42
-N_MANUFACTURERS = 25
-N_PRODUCTS = 1_000
-N_ORDERS = 20_000
 ORDER_WINDOW_DAYS = 90
 VARIANTS_PER_PRODUCT = ([1, 2, 3, 4], [0.2, 0.3, 0.3, 0.2])  # mean 2.5 -> ~2,500 variants
-ITEMS_PER_ORDER = ([1, 2, 3, 4, 5, 6, 7], [0.07, 0.11, 0.15, 0.18, 0.19, 0.16, 0.14])  # mean ~4.35 -> ~87k items
 STATUS_WEIGHTS = (["completed", "pending", "cancelled"], [0.70, 0.20, 0.10])
 # Mild business-hours weighting (hour 0..23).
 HOUR_WEIGHTS = [1, 1, 1, 1, 1, 2, 3, 5, 8, 9, 9, 8, 7, 8, 9, 9, 8, 6, 5, 4, 3, 2, 2, 1]
 ZIPF_EXPONENT = 0.9  # popularity skew across variants; higher = more concentrated bestsellers
 PRICE_DRIFT = (0.90, 1.10)  # historical unit_price vs today's effective price
+
+
+@dataclass(frozen=True)
+class Profile:
+    manufacturers: int
+    products: int
+    orders: int
+    items_per_order: tuple[list[int], list[float]]  # (choices, weights) for lines per order
+
+
+# Lines per order. The default overshoots the brief's ~75k items so the total clears 100k rows (CR-030); the x10
+# profile keeps the brief's own ratio (~3.75 lines per order) so every table is ten times the brief's target.
+ITEMS_DEFAULT = ([1, 2, 3, 4, 5, 6, 7], [0.07, 0.11, 0.15, 0.18, 0.19, 0.16, 0.14])  # mean ~4.35
+ITEMS_BRIEF = ([1, 2, 3, 4, 5, 6, 7], [0.15, 0.16, 0.17, 0.16, 0.14, 0.12, 0.10])  # mean ~3.74
+
+PROFILES = {
+    # ~110k rows: 25 manufacturers, 1,000 products, ~2.4k variants, 20,000 orders, ~87k order items.
+    "default": Profile(manufacturers=25, products=1_000, orders=20_000, items_per_order=ITEMS_DEFAULT),
+    # ~1M rows: 250 manufacturers, 10,000 products, ~24k variants, 200,000 orders, ~750k order items (CR-033).
+    # Categories and regions are fixed lookup lists and stay at 12 and 6.
+    "x10": Profile(manufacturers=250, products=10_000, orders=200_000, items_per_order=ITEMS_BRIEF),
+}
 
 # Children first (this order is used for wiping; loading uses the reverse).
 TABLES = [
@@ -80,7 +99,7 @@ def sync_url() -> str:
     return settings.database_url.replace("postgresql+psycopg://", "postgresql://")
 
 
-def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
+def build(fake: Faker, now: datetime, profile: Profile = PROFILES["default"]) -> dict[str, list[tuple]]:
     rows: dict[str, list[tuple]] = {t: [] for t in TABLES}
 
     for i, name in enumerate(REGIONS, start=1):
@@ -92,7 +111,7 @@ def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
         rows["therapeutic_categories"].append((i, name, slugify(name), now, now))
 
     names: set[str] = set()
-    while len(names) < N_MANUFACTURERS:
+    while len(names) < profile.manufacturers:
         names.add(f"{fake.last_name()} {random.choice(MANUFACTURER_SUFFIXES)}")
     for i, name in enumerate(sorted(names), start=1):
         rows["manufacturers"].append((i, name, random.randint(1, len(REGIONS)), now, now))
@@ -101,11 +120,11 @@ def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
     used_names: set[tuple[int, str]] = set()
     category_names = list(CATEGORIES)
     variant_id = 0
-    for product_id in range(1, N_PRODUCTS + 1):
+    for product_id in range(1, profile.products + 1):
         cat_name = category_names[(product_id - 1) % len(category_names)]
         cat = CATEGORIES[cat_name]
         generic, rx, forms = random.choice(cat["generics"])
-        manufacturer_id = random.randint(1, N_MANUFACTURERS)
+        manufacturer_id = random.randint(1, profile.manufacturers)
 
         while True:
             brand = (random.choice(BRAND_PREFIXES) + random.choice(cat["suffixes"])).capitalize()
@@ -154,7 +173,7 @@ def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
         return ranked[bisect.bisect_left(cum_weights, random.random() * total_weight)]
 
     order_item_id = 0
-    for order_id in range(1, N_ORDERS + 1):
+    for order_id in range(1, profile.orders + 1):
         # Uniform day in the last 90 days with a business-hours-weighted time. A time that would land
         # in the future (today, later hour) shifts back one day instead of re-drawing, so the random
         # stream -- and therefore every row count -- is identical regardless of when the seed runs.
@@ -165,7 +184,7 @@ def build(fake: Faker, now: datetime) -> dict[str, list[tuple]]:
             created -= timedelta(days=1)
         rows["orders"].append((order_id, random.choices(*STATUS_WEIGHTS)[0], created, created))
 
-        n_items = random.choices(*ITEMS_PER_ORDER)[0]
+        n_items = random.choices(*profile.items_per_order)[0]
         chosen: dict[int, Variant] = {}
         while len(chosen) < n_items:
             v = pick_variant()
@@ -223,6 +242,8 @@ def summary(conn: psycopg.Connection) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reset", action="store_true", help="wipe all tables before seeding")
+    parser.add_argument("--profile", choices=sorted(PROFILES), default="default",
+                        help="dataset size: default (~110k rows) or x10 (~1M rows)")
     args = parser.parse_args()
 
     random.seed(SEED)
@@ -240,7 +261,8 @@ def main() -> int:
             conn.execute("TRUNCATE " + ", ".join(TABLES) + " RESTART IDENTITY CASCADE")
 
         now = datetime.now(UTC).replace(second=0, microsecond=0)
-        load(conn, build(fake, now))
+        print(f"profile: {args.profile}", flush=True)
+        load(conn, build(fake, now, PROFILES[args.profile]))
         conn.commit()
         summary(conn)
 
