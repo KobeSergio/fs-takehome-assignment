@@ -161,7 +161,7 @@ Effective price = `products.base_price + product_variants.price_modifier`. It mu
 | `products (manufacturer_id)` | FK integrity checks on manufacturer delete |
 | `product_variants (product_id) INCLUDE (price_modifier, id)` *(CR-018)* | Search: cheapest variant per matched product (Index Scan; not index-only because `sku`/`label` are also returned) *(CR-024)* |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers: only completed orders in the 30-day window |
-| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; index-only order → items join for narrow windows (the 30-day plan seq-scans `order_items`, see `docs/explain/README.md`) *(CR-024)* |
+| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; index-only order → items join for narrow windows (the 30-day plan seq-scans `order_items`) *(CR-024)* |
 | `order_items (variant_id)` | FK integrity checks on variant delete |
 | `manufacturers (region_id)` | FK integrity checks on region delete |
 

@@ -80,7 +80,7 @@ The spec always describes the system **as it is now**. Every change follows one 
    - Always: a row at the top of its **Change history** (CR id, date, ticket, change, business reason, PR).
    - If a design choice is added or reversed (the panel could ask "why not X?"): a **Decisions** entry with context, decision, rejected alternative — and `Supersedes: D-xx.y` when replacing one (the old entry stays, marked superseded).
 4. **Failing test first**, then the code change, then `make test`.
-5. **`make explain`** if a query or index changed; refresh `docs/explain/`.
+5. **`make explain`** if a query or index changed, and check the plans it writes to `docs/explain/` (local, git-ignored).
 6. **PR** titled `[TICKET] summary`, branch `TICKET-short-name`, using the PR template checklist.
 
 Rules:
