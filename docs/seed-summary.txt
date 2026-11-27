@@ -7,12 +7,12 @@ manufacturers                 25
 products                   1,000
 product_variants           2,388
 orders                    20,000
-order_items               73,154
-TOTAL                     96,585
+order_items               86,541
+TOTAL                    109,972
 
-orders.created_at min    2026-08-29T00:22:16+00:00
-orders.created_at max    2026-11-26T11:08:53+00:00
-order status mix        completed=13,991, pending=3,990, cancelled=2,019
+orders.created_at min    2026-08-30T00:57:13+00:00
+orders.created_at max    2026-11-27T00:44:30+00:00
+order status mix        completed=13,992, pending=3,916, cancelled=2,092
 Rx-only products        51.4%
 
-Seeded in 1.0s
+Seeded in 1.3s

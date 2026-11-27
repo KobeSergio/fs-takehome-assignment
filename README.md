@@ -5,7 +5,7 @@ A FastAPI + PostgreSQL service for a pharmaceutical product catalog. It exposes 
 - **Bestsellers**: top products per therapeutic category by units sold in a rolling window (completed orders only).
 - **Product search**: case-insensitive name search with category filter, price sorting and pagination.
 
-The database is seeded with ~97k realistic rows. Both endpoints answer in a few milliseconds on that data (see [Performance](#performance)).
+The database is seeded with ~110k realistic rows. Both endpoints answer in a few milliseconds on that data (see [Performance](#performance)).
 
 ## Tech stack
 
@@ -30,7 +30,7 @@ docker compose up --build        # or: make up   (detached)
 
 This starts, in order: `db` (PostgreSQL 16 + pgvector), `migrate` (one-shot: `alembic upgrade head`, then seeds only if
 the database is empty, so re-running is safe), `api` (http://localhost:8000, docs at `/docs`) and `frontend`
-(http://localhost:5173). The first run takes a few minutes to build images and seed ~97k rows.
+(http://localhost:5173). The first run takes a few minutes to build images and seed ~110k rows.
 
 ```bash
 make logs        # follow logs
@@ -50,7 +50,7 @@ docker compose up -d db          # PostgreSQL on localhost:5432 (databases: phar
 cd backend
 uv sync                          # install dependencies
 uv run alembic upgrade head      # create schema
-uv run python -m seed            # load ~97k rows (add --reset to wipe and reseed)
+uv run python -m seed            # load ~110k rows (add --reset to wipe and reseed)
 uv run uvicorn app.main:app --reload   # API on http://localhost:8000 (docs at /docs)
 ```
 
@@ -81,11 +81,12 @@ Output of `uv run python -m seed` (also saved in [docs/seed-summary.txt](docs/se
 | products | 1,000 |
 | product_variants | 2,388 |
 | orders | 20,000 |
-| order_items | 73,154 |
-| **Total** | **96,585** |
+| order_items | 86,541 |
+| **Total** | **109,972** |
 
-- Order dates: `min(created_at)` = `2026-08-29T00:22:16+00:00`, `max(created_at)` = `2026-11-26T11:08:53+00:00` (90 days, relative to the day the seed was run).
-- Order status mix: completed 13,991 (70%), pending 3,990 (20%), cancelled 2,019 (10%).
+- Order dates: `min(created_at)` = `2026-08-30T00:57:13+00:00`, `max(created_at)` = `2026-11-27T00:44:30+00:00` (90 days, relative to the day the seed was run).
+- Order status mix: completed 13,992 (70%), pending 3,916 (20%), cancelled 2,092 (10%).
+- Orders carry 1-7 lines each (about 4.3 on average), which gives ~87k order items rather than the ~75k target, so the total clears 100,000 rows.
 - Reproducible: `Faker.seed(42)` / `random.seed(42)`; row counts are identical on every run; only the timestamps shift with the run date.
 - Variant popularity follows a Zipf-like skew so bestsellers stand out; `order_items.unit_price` is the effective price at order time with a +-10% drift, to make the price snapshot observable.
 
@@ -118,8 +119,8 @@ curl 'http://localhost:8000/api/analytics/bestsellers?days=30&limit=2'
       "category_name": "Analgesics",
       "category_slug": "analgesics",
       "products": [
-        {"rank": 1, "product_id": 637, "product_name": "Duogesic Max", "units_sold": 393},
-        {"rank": 2, "product_id": 133, "product_name": "Proalgin FR", "units_sold": 198}
+        {"rank": 1, "product_id": 637, "product_name": "Duogesic Max", "units_sold": 404},
+        {"rank": 2, "product_id": 481, "product_name": "Biopain", "units_sold": 254}
       ]
     }
   ]
@@ -374,7 +375,7 @@ since a filter that matches nothing is a valid result.
 | `products (manufacturer_id)` | Foreign-key check when a manufacturer is deleted or updated. |
 | `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per matched product (Index Scan, one probe per product, plans 03/06); search also returns `sku`/`label`, so it is not index-only, and with no filter or a broad one the planner sequentially scans the 2,388 variants instead. |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers touch only completed orders in a date window; the partial index is small and range-scannable. |
-| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; the `INCLUDE (quantity)` makes the order-to-items join index-only for narrow windows, but at 30 days (~23% of items) the plan prefers a sequential scan + hash join, so it is not used by the current plan. |
+| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; the `INCLUDE (quantity)` makes the order-to-items join index-only for narrow windows, but at 30 days (~24% of items) the plan prefers a sequential scan + hash join, so it is not used by the current plan. |
 | `order_items (variant_id)` | Foreign-key check when a variant is deleted (otherwise a full scan of `order_items`). |
 | `manufacturers (region_id)` | Foreign-key check when a region is deleted. |
 
@@ -406,22 +407,22 @@ through the seed and fixtures), and API behaviour when the database is unavailab
 
 ## Performance
 
-Plans are in [docs/explain/](docs/explain/) (see its README for the analysis). Execution times on the seeded data (96.6k rows):
+Plans are in [docs/explain/](docs/explain/) (see its README for the analysis). Execution times on the seeded data (110k rows):
 
 | Query | Execution time |
 |---|---|
-| Bestsellers, 30 days, top 10 | ~17 ms |
-| Search, no filters, `price_asc` | ~4 ms |
+| Bestsellers, 30 days, top 10 | ~20-30 ms |
+| Search, no filters, `price_asc` | ~5 ms |
 | Search `q=gesic` | ~0.5 ms |
 | Search `category=analgesics` | ~0.6 ms |
 | Search `price_desc`, page 3 | ~4 ms |
-| Search `q` + category | ~0.3 ms |
+| Search `q` + category | ~0.2 ms |
 
 Highlights: bestsellers uses the partial index on completed orders (`order_items` is sequentially scanned, see the
 explain README); filtered searches use the category and variant indexes. At
 1,000 products the planner prefers a sequential scan for `q`; with `SET enable_seqscan = off` the plan shows the
 trigram GIN index being used (`docs/explain/07-*.txt`), so it is ready for a larger catalog. End-to-end HTTP responses
-were between 3 and 25 ms.
+were between 2 and 15 ms.
 
 ## Scaling to 16,384 concurrent users
 
