@@ -11,6 +11,8 @@ from app.schemas import ProductOut, SearchResponse
 router = APIRouter(prefix="/api/products", tags=["products"])
 
 MAX_BIGINT = 2**63 - 1
+# Postgres text cannot store NUL (0x00): reject it as a 422 instead of letting the driver raise (500). CR-029.
+NO_NUL = r"^[^\x00]*$"
 
 
 def like_pattern(q: str | None) -> str | None:
@@ -36,8 +38,8 @@ def split_category(category: str | None) -> tuple[int | None, str | None, bool]:
 @router.get("/search", response_model=SearchResponse)
 async def search_products(
     conn: Annotated[AsyncConnection, Depends(get_conn)],
-    q: str | None = None,
-    category: str | None = None,
+    q: Annotated[str | None, Query(pattern=NO_NUL)] = None,
+    category: Annotated[str | None, Query(pattern=NO_NUL)] = None,
     sort: Literal["price_asc", "price_desc"] = "price_asc",
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,

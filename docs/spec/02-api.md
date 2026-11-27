@@ -39,8 +39,8 @@ SQL shape: CTE filtering completed orders in window → join order_items → var
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
-| `q` | string, optional [Δ] *(CR-006)* | — | Case-insensitive substring on **product name only**. `%`, `_`, `\` escaped. Trimmed; empty = no filter. |
-| `category` | string, optional | — | All digits → category id; otherwise slug. Unknown → empty result (not 404). |
+| `q` | string, optional [Δ] *(CR-006)* | — | Case-insensitive substring on **product name only**. `%`, `_`, `\` escaped. Trimmed; empty = no filter. A NUL byte (`%00`) → 422 *(CR-029)*. |
+| `category` | string, optional | — | All digits → category id; otherwise slug. Unknown → empty result (not 404). A NUL byte (`%00`) → 422 *(CR-029)*. |
 | `sort` | `price_asc` \| `price_desc` | `price_asc` | Effective price of cheapest variant; tiebreak `product_id ASC`. |
 | `page` | int ≥ 1 | 1 | Offset pagination. |
 | `page_size` | int 1–100 | 20 | |
@@ -93,6 +93,7 @@ Preserves exact decimals; JSON floats would not.
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-029 | 2026-11-27 | — | Search `q` and `category` reject a NUL byte with 422 | Postgres text cannot hold NUL, so the request ended in a 500; bad input must be a client error | — |
 | CR-022 | 2026-11-26 | — | Bestsellers optional TTL cache + `Cache-Control` header (off by default) | Absorb read-heavy traffic under load | — |
 | CR-020 | 2026-11-26 | — | SQL shapes: categories `LEFT JOIN`; search total via count subquery + position window | Same results; total stays correct on out-of-range pages in a single statement | — |
 | CR-007 | 2026-11-26 | — | Bestsellers response grouped per category; empty categories included | Client renders one section per category without regrouping | — |
