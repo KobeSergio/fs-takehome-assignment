@@ -6,12 +6,15 @@ interface Turn extends ChatMessage {
   retrievalOnly?: boolean
 }
 
+const SUGGESTIONS = ['Something for a headache', 'Vitamins for kids', 'Relief for heartburn', 'An antihistamine for allergies']
+
 export function ChatView() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
 
   async function submit(e: React.SyntheticEvent) {
     e.preventDefault()
@@ -40,15 +43,44 @@ export function ChatView() {
   }
 
   return (
-    <section className="chat" aria-label="Chat">
-      <p className="muted">Ask for product suggestions. This is not medical advice; consult a pharmacist or physician.</p>
+    <section className="view chat" aria-label="Chat">
+      <div className="view-head">
+        <div>
+          <h2>Product assistant</h2>
+          <p>Describe what you need. Answers only use products that are in stock right now.</p>
+        </div>
+      </div>
+      <p className="disclaimer">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" />
+          <path d="M8 7.25v4M8 4.9v.1" strokeLinecap="round" />
+        </svg>
+        <span>Suggestions only, not medical advice. Consult a pharmacist or physician before choosing a medicine.</span>
+      </p>
+
+      {turns.length === 0 && (
+        <div className="suggestions" aria-label="Example questions">
+          {SUGGESTIONS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => {
+                setInput(s)
+                inputRef.current?.focus()
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+
       <ul className="chat-log" aria-live="polite">
         {turns.map((t, i) => (
           <li key={i} className={`bubble ${t.role}`}>
+            {t.role === 'assistant' && <span className="bubble-who">Assistant</span>}
             <div className="bubble-text">{t.content}</div>
-            {t.retrievalOnly && (
-              <div className="muted notice">AI replies are off, showing search results only.</div>
-            )}
+            {t.retrievalOnly && <div className="notice">AI replies are off, showing search results only.</div>}
             {t.products && t.products.length > 0 && (
               <ul className="cards">
                 {t.products.map((p) => (
@@ -56,35 +88,52 @@ export function ChatView() {
                     <div className="card-body">
                       <h3>
                         {p.name}
-                        {p.requires_prescription && <span className="rx">Rx</span>}
+                        {p.requires_prescription ? <span className="rx">Rx</span> : <span className="otc">OTC</span>}
                       </h3>
-                      <div className="muted">
-                        {p.generic_name} · {p.category} · {p.in_stock_units} in stock
+                      <div className="generic">{p.generic_name}</div>
+                      <div className="card-foot">
+                        <div className="variant">
+                          <span>{p.category}</span>
+                          <span>{p.in_stock_units.toLocaleString()} in stock</span>
+                        </div>
+                        <div className="price">
+                          <span className="from">from</span>
+                          {p.cheapest_price}
+                        </div>
                       </div>
                     </div>
-                    <div className="price">{p.cheapest_price}</div>
                   </li>
                 ))}
               </ul>
             )}
           </li>
         ))}
-        {loading && <li className="bubble assistant status">Thinking…</li>}
+        {loading && (
+          <li className="bubble assistant">
+            <span className="bubble-who">Assistant</span>
+            <span className="typing" role="status" aria-label="Thinking…">
+              <i />
+              <i />
+              <i />
+            </span>
+          </li>
+        )}
       </ul>
       {error && (
-        <p className="status error" role="alert">
-          {error}
-        </p>
+        <div className="alert" role="alert">
+          <span>{error}</span>
+        </div>
       )}
       <form className="chat-form" onSubmit={submit}>
         <input
+          ref={inputRef}
           aria-label="Message"
           value={input}
           maxLength={2000}
           placeholder="e.g. something for a headache"
           onChange={(e) => setInput(e.target.value)}
         />
-        <button type="submit" disabled={loading || !input.trim()}>
+        <button type="submit" className="btn primary" disabled={loading || !input.trim()}>
           Send
         </button>
       </form>
