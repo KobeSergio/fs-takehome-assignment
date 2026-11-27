@@ -20,6 +20,9 @@ notes/
 .DS_Store
 *.zip
 
+# EXPLAIN ANALYZE dumps: generated locally with `make explain`, not committed
+docs/explain/
+
 # k6 raw output (summary markdown is committed in loadtest/RESULTS.md)
 loadtest/results/*
 !loadtest/results/.gitkeep
