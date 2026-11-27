@@ -178,3 +178,10 @@ async def test_invalid_params_422(client):
     for params in ({"sort": "newest"}, {"page": 0}, {"page_size": 0}, {"page_size": 101}, {"page": "x"}):
         r = await client.get(URL, params=params)
         assert r.status_code == 422, params
+
+
+async def test_nul_byte_rejected_422(client):
+    # CR-029: Postgres text cannot hold NUL (0x00); it must be a validation error, not a 500.
+    for params in ({"q": "\x00"}, {"q": "a\x00b"}, {"category": "\x00"}, {"category": "anal\x00gesics"}):
+        r = await client.get(URL, params=params)
+        assert r.status_code == 422, params
