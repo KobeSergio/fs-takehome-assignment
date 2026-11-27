@@ -90,6 +90,35 @@ Output of `uv run python -m seed` (also saved in [docs/seed-summary.txt](docs/se
 - Reproducible: `Faker.seed(42)` / `random.seed(42)`; row counts are identical on every run; only the timestamps shift with the run date.
 - Variant popularity follows a Zipf-like skew so bestsellers stand out; `order_items.unit_price` is the effective price at order time with a +-10% drift, to make the price snapshot observable.
 
+### Larger dataset (10x)
+
+`make seed-x10` (`python -m seed --reset --profile x10`) wipes the database and loads ten times the brief's targets,
+to see how the queries behave beyond the required size. Categories and regions stay at 12 and 6 (they are lookup lists).
+It loads in about 11 seconds. Run `make embed` afterwards if you use the chatbot (10,000 products take about 2 minutes).
+
+| Table | Default | x10 |
+|---|---:|---:|
+| manufacturers | 25 | 250 |
+| products | 1,000 | 10,000 |
+| product_variants | 2,388 | 24,210 |
+| orders | 20,000 | 200,000 |
+| order_items | 86,541 | 747,602 |
+| **Total** | **109,972** | **982,080** |
+
+Measured on the x10 data (`EXPLAIN ANALYZE`, laptop, Docker):
+
+| Query | Execution time | Plan |
+|---|---|---|
+| Bestsellers, 30 days | ~120 ms | Partial index on completed orders, then a parallel hash join over `order_items` |
+| Bestsellers, 1 day | ~40 ms | Switches to an index-only scan on `order_items (order_id, variant_id) INCLUDE (quantity)` |
+| Search, no filters | ~40 ms | Sorts all 10,000 products by cheapest price; the stored-price path below would remove this |
+| Search `q=gesic` (181 matches) | ~8 ms | Sequential scan still wins for a broad pattern |
+| Search for one exact name | ~0.3 ms | Trigram GIN index chosen by default |
+
+Every endpoint stays far below one second at ten times the size. The x10 profile keeps the brief's ratio of about 3.75
+lines per order, so order items land at ~750k (ten times the brief's 75k); the default profile uses ~4.35 so the
+required dataset clears 100,000 rows.
+
 ## API
 
 Base URL: `http://localhost:8000`. Interactive docs: `/docs`. Validation errors return FastAPI's standard `422`.
