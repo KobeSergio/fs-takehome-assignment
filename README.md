@@ -58,7 +58,7 @@ Other commands (from `backend/`):
 
 ```bash
 uv run pytest                       # tests (use the separate pharma_test database)
-uv run python scripts/explain.py    # regenerate docs/explain/*.txt
+uv run python scripts/explain.py    # write EXPLAIN ANALYZE plans to docs/explain/ (git-ignored)
 ```
 
 The same steps are available from the repo root as `make db-up`, `make migrate`, `make seed`, `make seed-reset`,
@@ -370,9 +370,9 @@ since a filter that matches nothing is a valid result.
 | Index | Justification |
 |---|---|
 | `products USING GIN (name gin_trgm_ops)` | Makes case-insensitive substring search (`ILIKE '%q%'`) indexable; a B-tree cannot serve a leading wildcard. |
-| `products (category_id)` | Serves the search category filter (Bitmap Index Scan in plans 04 and 06); bestsellers reads all 1,000 products with a sequential scan, so it does not use it. |
+| `products (category_id)` | Serves the search category filter (Bitmap Index Scan in the category-filter plans); bestsellers reads all 1,000 products with a sequential scan, so it does not use it. |
 | `products (manufacturer_id)` | Foreign-key check when a manufacturer is deleted or updated. |
-| `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per matched product (Index Scan, one probe per product, plans 03/06); search also returns `sku`/`label`, so it is not index-only, and with no filter or a broad one the planner sequentially scans the 2,388 variants instead. |
+| `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per matched product (Index Scan, one probe per product, when `q` is given); search also returns `sku`/`label`, so it is not index-only, and with no filter or a broad one the planner sequentially scans the 2,388 variants instead. |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers touch only completed orders in a date window; the partial index is small and range-scannable. |
 | `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; the `INCLUDE (quantity)` makes the order-to-items join index-only for narrow windows, but at 30 days (~23% of items) the plan prefers a sequential scan + hash join, so it is not used by the current plan. |
 | `order_items (variant_id)` | Foreign-key check when a variant is deleted (otherwise a full scan of `order_items`). |
@@ -406,7 +406,8 @@ through the seed and fixtures), and API behaviour when the database is unavailab
 
 ## Performance
 
-Plans are in [docs/explain/](docs/explain/) (see its README for the analysis). Execution times on the seeded data (96.6k rows):
+`make explain` runs `EXPLAIN (ANALYZE, BUFFERS)` on the exact SQL files the API executes, for several parameter
+combinations, and writes one plan per file to `docs/explain/` (generated locally, not committed). Execution times on the seeded data (96.6k rows):
 
 | Query | Execution time |
 |---|---|
@@ -417,10 +418,10 @@ Plans are in [docs/explain/](docs/explain/) (see its README for the analysis). E
 | Search `price_desc`, page 3 | ~4 ms |
 | Search `q` + category | ~0.3 ms |
 
-Highlights: bestsellers uses the partial index on completed orders (`order_items` is sequentially scanned, see the
-explain README); filtered searches use the category and variant indexes. At
+Highlights: bestsellers uses the partial index on completed orders (`order_items` is sequentially scanned: the
+30-day window covers about a quarter of all items, so a hash join beats thousands of index probes); filtered searches use the category and variant indexes. At
 1,000 products the planner prefers a sequential scan for `q`; with `SET enable_seqscan = off` the plan shows the
-trigram GIN index being used (`docs/explain/07-*.txt`), so it is ready for a larger catalog. End-to-end HTTP responses
+trigram GIN index being used (`Bitmap Index Scan on products_name_trgm_idx`), so it is ready for a larger catalog. End-to-end HTTP responses
 were between 3 and 25 ms.
 
 ## Scaling to 16,384 concurrent users
@@ -517,7 +518,7 @@ backend/
     queries/           bestsellers.sql, search.sql, chat_retrieval.sql  (the exact SQL the API and explain script run)
   alembic/versions/    0001_core_schema.py, 0002_indexes.py, 0003_chat_embeddings.py
   seed/                python -m seed (catalog_data.py holds curated names)
-  scripts/explain.py   writes docs/explain/*.txt
+  scripts/explain.py   writes EXPLAIN ANALYZE plans to docs/explain/ (git-ignored)
   scripts/bootstrap.py migrations + seed-if-empty (used by the `migrate` container)
   Dockerfile           API image (also used for the scaled profile)
   tests/               pytest suite (pharma_test DB) + seeded-DB smoke test
