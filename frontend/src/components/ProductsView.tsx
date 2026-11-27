@@ -11,6 +11,15 @@ interface Props {
   onChange: (patch: Partial<UrlState>) => void
 }
 
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.75" />
+      <path d="m10.5 10.5 3.25 3.25" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function ProductCard({ p }: { p: ProductItem }) {
   return (
     <li className="card">
@@ -22,19 +31,42 @@ function ProductCard({ p }: { p: ProductItem }) {
       <div className="card-body">
         <h3>
           {p.name}
-          {p.requires_prescription && <span className="rx">Rx</span>}
+          {p.requires_prescription ? <span className="rx">Rx</span> : <span className="otc">OTC</span>}
         </h3>
-        {p.generic_name && <div className="muted">{p.generic_name}</div>}
+        {p.generic_name && <div className="generic">{p.generic_name}</div>}
         <div className="muted">
           {p.category.name}
           {p.manufacturer ? ` · ${p.manufacturer.name}` : ''}
         </div>
-        <div className="variant">
-          {p.cheapest_variant.label} <code>{p.cheapest_variant.sku}</code>
+        <div className="card-foot">
+          <div className="variant">
+            <span>{p.cheapest_variant.label}</span>
+            <code>{p.cheapest_variant.sku}</code>
+          </div>
+          <div className="price">
+            <span className="from">from</span>
+            {p.cheapest_variant.effective_price}
+          </div>
         </div>
       </div>
-      <div className="price">{p.cheapest_variant.effective_price}</div>
     </li>
+  )
+}
+
+function SkeletonCards({ count }: { count: number }) {
+  return (
+    <ul className="cards" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <li key={i} className="card skeleton">
+          <div className="noimg" />
+          <div className="card-body">
+            <div className="sk w60" />
+            <div className="sk w40" />
+            <div className="sk w80" />
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -67,18 +99,28 @@ export function ProductsView({ state, categories, onChange }: Props) {
   const selected = categories.find((c) => c.category_slug === state.category || String(c.category_id) === state.category)
 
   return (
-    <section>
-      <div className="controls">
-        <label>
+    <section className="view" aria-labelledby="products-title">
+      <div className="view-head">
+        <div>
+          <h2 id="products-title">Products</h2>
+          <p>Search by product name, filter by therapeutic category, and sort by the cheapest variant's price.</p>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <label className="field search">
           Search
-          <input
-            type="search"
-            value={text}
-            placeholder="Product name"
-            onChange={(e) => setText(e.target.value)}
-          />
+          <span className="search-wrap">
+            <SearchIcon />
+            <input
+              type="search"
+              value={text}
+              placeholder="Product name, e.g. gesic"
+              onChange={(e) => setText(e.target.value)}
+            />
+          </span>
         </label>
-        <label>
+        <label className="field">
           Category
           <select value={state.category} onChange={(e) => onChange({ category: e.target.value })}>
             <option value="">All categories</option>
@@ -89,15 +131,19 @@ export function ProductsView({ state, categories, onChange }: Props) {
             ))}
           </select>
         </label>
-        <button
-          type="button"
-          onClick={() => onChange({ sort: state.sort === 'price_asc' ? 'price_desc' : 'price_asc' })}
-          aria-label="Toggle price sort"
-        >
-          Price {state.sort === 'price_asc' ? '↑ low to high' : '↓ high to low'}
-        </button>
-        <label>
-          Page size
+        <div className="field">
+          Price
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onChange({ sort: state.sort === 'price_asc' ? 'price_desc' : 'price_asc' })}
+            aria-label="Toggle price sort"
+          >
+            {state.sort === 'price_asc' ? '↑ Low to high' : '↓ High to low'}
+          </button>
+        </div>
+        <label className="field">
+          Per page
           <select value={state.pageSize} onChange={(e) => onChange({ pageSize: Number(e.target.value) })}>
             {PAGE_SIZES.map((n) => (
               <option key={n} value={n}>
@@ -110,21 +156,26 @@ export function ProductsView({ state, categories, onChange }: Props) {
 
       <ActiveFilters state={state} categoryName={selected?.category_name} onChange={onChange} />
 
-      {isPending && <p className="status">Loading products…</p>}
+      {isPending && <SkeletonCards count={6} />}
       {isError && (
-        <p className="status error" role="alert">
-          Could not load products: {error.message}{' '}
-          <button type="button" onClick={() => void refetch()}>Retry</button>
-        </p>
+        <div className="alert" role="alert">
+          <span>Could not load products: {error.message}</span>
+          <button type="button" className="btn" onClick={() => void refetch()}>
+            Retry
+          </button>
+        </div>
       )}
       {data && (
         <>
           <p className="status" aria-live="polite">
-            {data.total} {data.total === 1 ? 'product' : 'products'}
-            {isFetching ? ' · updating…' : ''}
+            <b>{data.total.toLocaleString()}</b> {data.total === 1 ? 'product' : 'products'}
+            {isFetching && <span className="updating"> · updating…</span>}
           </p>
           {data.items.length === 0 ? (
-            <p className="status">No products match these filters.</p>
+            <div className="empty">
+              <h3>No products match these filters</h3>
+              <p>Try a shorter search term, another category, or clear the filters above.</p>
+            </div>
           ) : (
             <ul className="cards">
               {data.items.map((p) => (
@@ -132,21 +183,29 @@ export function ProductsView({ state, categories, onChange }: Props) {
               ))}
             </ul>
           )}
-          <nav className="pager" aria-label="Pagination">
-            <button type="button" disabled={state.page <= 1} onClick={() => onChange({ page: state.page - 1 })}>
-              Previous
-            </button>
-            <span>
-              Page {data.page} of {Math.max(data.total_pages, 1)}
-            </span>
-            <button
-              type="button"
-              disabled={state.page >= data.total_pages}
-              onClick={() => onChange({ page: state.page + 1 })}
-            >
-              Next
-            </button>
-          </nav>
+          {(data.total_pages > 1 || state.page > 1) && (
+            <nav className="pager" aria-label="Pagination">
+              <button
+                type="button"
+                className="btn"
+                disabled={state.page <= 1}
+                onClick={() => onChange({ page: state.page - 1 })}
+              >
+                ← Previous
+              </button>
+              <span>
+                Page {data.page} of {Math.max(data.total_pages, 1)}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                disabled={state.page >= data.total_pages}
+                onClick={() => onChange({ page: state.page + 1 })}
+              >
+                Next →
+              </button>
+            </nav>
+          )}
         </>
       )}
     </section>
