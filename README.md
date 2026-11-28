@@ -5,7 +5,7 @@ A FastAPI + PostgreSQL service for a pharmaceutical product catalog. It exposes 
 - **Bestsellers**: top products per therapeutic category by units sold in a rolling window (completed orders only).
 - **Product search**: case-insensitive name search with category filter, price sorting and pagination.
 
-The database is seeded with ~110k realistic rows. Both endpoints answer in a few milliseconds on that data (see [Performance](#performance)).
+The database is seeded with ~110k realistic rows. Both endpoints answer in under 50 ms on that data (see [Performance](#performance)).
 
 ## Tech stack
 
@@ -18,7 +18,9 @@ The database is seeded with ~110k realistic rows. Both endpoints answer in a few
 | Migrations | Alembic, hand-written SQL |
 | Seed | Faker (fixed seed 42), bulk-loaded with `COPY` |
 | Chatbot | LangChain + `langchain-anthropic`, `fastembed` local embeddings, pgvector |
-| Tests | pytest, pytest-asyncio, httpx |
+| Frontend | React, TypeScript, Vite, TanStack Query |
+| Tests | pytest, pytest-asyncio, httpx; vitest for the frontend |
+| Load tests | [k6](https://k6.io/) (run from the `grafana/k6` Docker image) |
 
 ## Run with Docker
 
@@ -111,7 +113,7 @@ Measured on the x10 data with the real endpoint SQL (`EXPLAIN ANALYZE`, median o
 |---|---|---|
 | Bestsellers, 30 days | ~85-120 ms | Partial index on completed orders, then a parallel hash join over `order_items` |
 | Bestsellers, 1 day | ~40 ms | Partial index on completed orders; `order_items` is still scanned in parallel |
-| Search, no filters | ~40 ms | Sorts all 10,000 products by cheapest price; the stored-price path below would remove this |
+| Search, no filters | ~40 ms | Sorts all 10,000 products by cheapest price; the stored cheapest price under [Scaling](#what-would-come-next-described-only-not-built) would remove this |
 | Search `q=gesic` (181 matches) | ~7 ms | Sequential scan of the 10,000 names; the planner judges it cheaper than the trigram index |
 | Delete a variant with no sales | 0.04 ms | Foreign-key check through `order_items (variant_id)`; 48 ms without that index |
 
@@ -239,12 +241,9 @@ user question
 - **Safety rules** (in the system prompt): recommend only retrieved products, flag prescription-only items
   ("requires a prescription"), never give dosing advice, and point to a pharmacist or physician for medical decisions.
   The templated fallback applies the same Rx flag and referral.
-- **Abuse limits on the paid LLM call:** 10 requests per minute per client IP (`CHAT_RATE_LIMIT_PER_MINUTE`, `0`
-  disables; `429` with `Retry-After` when exceeded), only the last 10 messages and at most 8,000 characters of history
-  are forwarded to the model (`CHAT_HISTORY_MAX_MESSAGES`, `CHAT_HISTORY_MAX_CHARS`), output is capped at 500 tokens
-  (`CHAT_MAX_TOKENS`), and the database connection is released before the LLM call so slow replies cannot exhaust the
-  pool. The rate limit is in-process (per worker, reset on restart). Production would add authentication, a shared
-  (Redis) limiter and a spend cap on the API key.
+- **Limits on the paid LLM call:** 10 requests per minute per client IP (`429` with `Retry-After` when exceeded), only
+  the most recent messages are sent to the model, and the reply length is capped. The rate limit is kept in memory per
+  worker. Production would add authentication and a shared (Redis) limiter. Settings: `backend/app/config.py`.
 
 ```bash
 curl -s localhost:8000/api/chat -H 'content-type: application/json' \
@@ -330,8 +329,8 @@ Postgres cannot enforce a minimum child count without deferred triggers. Search 
 
 **Historical pricing: snapshot on the order item.** `order_items.unit_price` stores the effective price paid at order
 time; line totals are computed as `quantity * unit_price`. *Rejected:* deriving the price from the current
-`base_price + price_modifier` (rewrites history whenever a price changes), a `variant_price_history` table joined by time
-range (correct, but adds a temporal join to every revenue query), and also storing `line_total` (redundant; the columns can disagree).
+`base_price + price_modifier` (rewrites history whenever a price changes), a `variant_price_history` table (correct,
+but every revenue query would need a join by date range), and also storing `line_total` (redundant; the columns can disagree).
 
 **Stock lives on variants only.** Each SKU is a physical item with its own count (`product_variants.stock_quantity`);
 product-level stock is `SUM()` on read. *Rejected:* a `products.stock` column, which cannot say which SKU is available,
@@ -339,43 +338,15 @@ and a duplicated total that drifts from the variant sum on partial updates.
 
 **Effective price computed at query time.** Search computes the cheapest `base_price + price_modifier` per product
 inside the query. *Rejected:* a stored `products.min_effective_price` maintained by triggers. It would allow
-index-ordered `LIMIT` at very large scale, but risks stale prices (missed trigger, bulk loads) and adds write
-amplification; at ~1k products the aggregate takes a few milliseconds. It is the documented scaling path.
+sorting by an index at very large scale, but risks stale prices (missed trigger, bulk loads) and adds extra writes;
+at ~1k products computing it takes a few milliseconds. It is the documented scaling path.
 
 **Bestsellers on the normalized schema (not a materialized view).** The query joins completed orders in the window
-to items, variants and products. The partial index on completed orders selects the window; at this size `order_items`
-is hash-joined from a sequential scan (the covering `(order_id, variant_id) INCLUDE (quantity)` index takes over for
-narrow windows on larger tables).
-*Rejected:* copying `created_at`/`status`/`product_id` onto `order_items` (a status change would have to update every
-line item) and a materialized view, which is stale between refreshes and unnecessary at this size. If the order
-table grew by orders of magnitude, this is how a materialized view would be added:
-
-```sql
-CREATE MATERIALIZED VIEW daily_product_sales AS
-SELECT date_trunc('day', o.created_at) AS day,
-       p.id AS product_id, p.category_id,
-       SUM(oi.quantity) AS units
-FROM orders o
-JOIN order_items oi     ON oi.order_id = o.id
-JOIN product_variants v ON v.id = oi.variant_id
-JOIN products p         ON p.id = v.product_id
-WHERE o.status = 'completed'
-GROUP BY 1, 2, 3;
-
--- A unique index is required for CONCURRENTLY (refresh without blocking readers).
-CREATE UNIQUE INDEX ON daily_product_sales (day, product_id);
-
--- Run on a schedule (e.g. every few minutes via pg_cron or an external job):
-REFRESH MATERIALIZED VIEW CONCURRENTLY daily_product_sales;
-
--- The endpoint would then rank over a small pre-aggregated table:
-SELECT category_id, product_id, SUM(units) AS units_sold
-FROM daily_product_sales
-WHERE day >= date_trunc('day', now() - make_interval(days => :days))
-GROUP BY category_id, product_id;
-```
-
-The trade-off is freshness (and day-granularity windows) in exchange for scanning ~days x products rows instead of every order item.
+to items, variants and products, then sums and ranks; at this size that takes under 50 ms. *Rejected:* copying
+`created_at`/`status`/`product_id` onto `order_items` (a status change would have to update every line item) and a
+materialized view of daily units per product, which is stale between refreshes and unnecessary at this size. The
+materialized view is the scaling path if orders grow by orders of magnitude: the endpoint would then sum about
+`days x products` pre-aggregated rows instead of every order item.
 
 **Regions as a lookup table.** `manufacturers.region_id` references `regions`. *Rejected:* free-text region (typos create
 phantom regions) and `TEXT + CHECK` (adding a region would need a migration).
@@ -400,19 +371,20 @@ since a filter that matches nothing is a valid result.
 | Index | Justification |
 |---|---|
 | `products USING GIN (name gin_trgm_ops)` | Makes case-insensitive substring search (`ILIKE '%q%'`) indexable; a B-tree cannot serve a leading wildcard. |
-| `products (category_id)` | Serves the search category filter (Bitmap Index Scan in the category-filter plans); bestsellers reads all 1,000 products with a sequential scan, so it does not use it. |
+| `products (category_id)` | Serves the search category filter. |
 | `products (manufacturer_id)` | Foreign-key check when a manufacturer is deleted or updated. |
-| `product_variants (product_id) INCLUDE (price_modifier, id)` | Cheapest-variant lookup per matched product (Index Scan, one probe per product, when `q` is given); search also returns `sku`/`label`, so it is not index-only, and with no filter or a broad one the planner sequentially scans the 2,388 variants instead. |
+| `product_variants (product_id) INCLUDE (price_modifier, id)` | Finds the variants of each matched product so search can pick the cheapest one. |
 | `orders (created_at) WHERE status = 'completed'` (partial) | Bestsellers touch only completed orders in a date window; the partial index is small and range-scannable. |
-| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order; the `INCLUDE (quantity)` makes the order-to-items join index-only for narrow windows, but at 30 days (~24% of items) the plan prefers a sequential scan + hash join, so it is not used by the current plan. |
+| `order_items UNIQUE (order_id, variant_id) INCLUDE (quantity)` | Enforces one line per variant per order, and lets bestsellers read an order's quantities from the index alone for narrow windows. |
 | `order_items (variant_id)` | Foreign-key check when a variant is deleted (otherwise a full scan of `order_items`). |
 | `manufacturers (region_id)` | Foreign-key check when a region is deleted. |
+| `product_embeddings USING HNSW (embedding vector_cosine_ops)` | Nearest-neighbour search by cosine distance for the chatbot (bonus). |
 
 Primary keys and unique constraints (`name`, `slug`, `sku`, `(manufacturer_id, name)`) add their own indexes.
 
 ## Tests
 
-Backend: 53 pytest cases (52 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
+Backend: 55 pytest cases (54 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
 database, so expected results are exact and the demo data is never touched. Run with `make test`. Frontend: 9 vitest
 cases, run with `cd frontend && npm test -- --run`.
 
@@ -422,6 +394,7 @@ cases, run with `cd frontend && npm test -- --run`.
 | `backend/tests/test_search.py` | 16 | Case-insensitive substring match, category by id or slug, effective-price sort both directions, cheapest variant used (including a negative modifier), price and variant tie-breaks, pagination, default page size, response shape | `%`, `_` and `\` matched literally (no wildcard injection); unknown category returns an empty page; products without variants excluded; `sort=newest`, `page=0`, `page_size=0/101`, `page=x` return 422; a NUL byte in `q` or `category` returns 422, not 500 |
 | `backend/tests/test_chat.py` | 19 | Retrieval ordered by similarity, top-k limit, Rx flag in products and reply, LLM mode used when a key is set, history trimmed before the LLM call; real 384-d embedder (skipped unless `RUN_EMBED_TESTS=1`) | Out-of-stock variants never retrieved; no matches still answers; LLM error falls back to retrieval-only; 7 malformed bodies (empty, no messages, last message not from user, blank, bad role, too long, too many) return 422; rate limit returns 429 with `Retry-After` |
 | `backend/tests/test_smoke_seeded.py` | 3 | Bestsellers and search on the real seeded data respond in well under one second | |
+| `backend/tests/test_seed_profiles.py` | 2 | Default seed profile totals exactly 109,972 rows; the x10 profile is ten times the base counts | |
 | `frontend/src/api.test.ts` | 3 | Search query string built correctly, empty `q`/category omitted | HTTP errors are thrown, not swallowed |
 | `frontend/src/urlState.test.ts` | 3 | Filter state round-trips through the URL, defaults give an empty query string | Invalid URL values fall back to defaults |
 | `frontend/src/App.test.tsx` | 2 | Filter chips rendered from the URL, removing one chip, "clear all" resets the URL | |
@@ -434,6 +407,20 @@ into `main`.
 Not covered by automated tests: database constraints rejecting bad rows directly (CHECK and UNIQUE are exercised only
 through the seed and fixtures), and API behaviour when the database is unavailable.
 
+### Load tests
+
+k6 scripts in `loadtest/`, run by hand against a running stack (not part of CI). Each request is 80% search with
+random parameters and 20% bestsellers. A run passes when p95 latency is under 300 ms and fewer than 1% of requests fail.
+
+| Script | What it does | Command |
+|---|---|---|
+| `smoke.js` | 2 virtual users for 30 seconds: a quick check that both endpoints respond | `make loadtest-smoke` |
+| `load.js` | Requests arrive at a fixed rate (`TARGET_RPS`, default 3,300), however fast the server answers | `make loadtest-load` |
+| `stress.js` | Adds virtual users until a pass mark breaks, to find the ceiling | `make loadtest-stress` |
+
+Add `TARGET=baseline` (port 8000) or `TARGET=scaled` (port 8001, needs `make up-scaled`). Results are under
+[Scaling](#measured-results) and in [loadtest/RESULTS.md](loadtest/RESULTS.md).
+
 ## Performance
 
 `make explain` runs `EXPLAIN (ANALYZE, BUFFERS)` on the exact SQL files the API executes, for several parameter
@@ -441,18 +428,20 @@ combinations, and writes one plan per file to `docs/explain/` (generated locally
 
 | Query | Execution time |
 |---|---|
-| Bestsellers, 30 days, top 10 | ~20-30 ms |
+| Bestsellers, 30 days, top 10 | ~25-40 ms |
 | Search, no filters, `price_asc` | ~5 ms |
 | Search `q=gesic` | ~0.5 ms |
 | Search `category=analgesics` | ~0.6 ms |
 | Search `price_desc`, page 3 | ~4 ms |
 | Search `q` + category | ~0.2 ms |
 
-Highlights: bestsellers uses the partial index on completed orders (`order_items` is sequentially scanned: the
-30-day window covers about a quarter of all items, so a hash join beats thousands of index probes); filtered searches use the category and variant indexes. At
-1,000 products the planner prefers a sequential scan for `q`; with `SET enable_seqscan = off` the plan shows the
-trigram GIN index being used (`Bitmap Index Scan on products_name_trgm_idx`), so it is ready for a larger catalog. End-to-end HTTP responses
-were between 2 and 15 ms.
+Highlights: for the 30-day bestsellers window the planner reads `order_items` with a sequential scan and a hash
+join, because the window covers about a quarter of all items. For `orders` it picks either the partial index or a
+sequential scan; both cost about the same at 20,000 rows, so the choice can differ between runs. Narrow windows (for
+example `days=1`) use the partial index and the covering index on `order_items`. Filtered searches use the category
+and variant indexes. At 1,000 products the planner usually prefers a sequential scan for `q`; with
+`SET enable_seqscan = off` the plan shows the trigram index being used (`Bitmap Index Scan on products_name_trgm_idx`),
+so it is ready for a larger catalog. End-to-end HTTP responses were between 2 and 15 ms.
 
 ## Scaling to 16,384 concurrent users
 
@@ -469,10 +458,9 @@ models. The target is "3,300 req/s with p95 under 300 ms and under 1% errors".
 | PgBouncer, transaction pooling | `pgbouncer` service, `DEFAULT_POOL_SIZE=20` | Many client connections share 20 Postgres connections; Postgres connections are expensive (a process each) |
 | Bestsellers TTL cache | in-process, key `(days, limit)`, `BESTSELLERS_CACHE_TTL=60`, plus `Cache-Control: public, max-age=60` | The heaviest query, identical for everyone and tolerant of a minute of staleness; browsers and CDNs can also cache it |
 
-Rule of thumb for the pool math: `workers x (pool_size + max_overflow)` must stay under PgBouncer's `max_client_conn`,
-and PgBouncer's `default_pool_size` (real Postgres connections) must stay far under Postgres `max_connections`. When
-replicas are added, multiply by the replica count. Transaction pooling forbids server-side prepared statements, so the
-engine is created with `prepare_threshold=None` (it also keeps the trigram index usable for `q`).
+Pool math: `workers x (pool_size + max_overflow)` must stay under PgBouncer's `max_client_conn`, and PgBouncer's
+`default_pool_size` (real Postgres connections) must stay under Postgres `max_connections`. Transaction pooling does
+not support server-side prepared statements, so the engine is created with `prepare_threshold=None`.
 
 The baseline profile (`api`, port 8000) keeps one worker, a direct connection and no cache so the difference is
 measurable. Profiles and parameters are in [docker-compose.yml](docker-compose.yml) and
@@ -481,7 +469,8 @@ measurable. Profiles and parameters are in [docker-compose.yml](docker-compose.y
 ### Measured results
 
 k6 (`loadtest/`, run via the `grafana/k6` image): 80% search with random `q`/category/sort/page, 20% bestsellers.
-Full commands, environment and raw detail: [loadtest/RESULTS.md](loadtest/RESULTS.md).
+The runs below were made when the seed produced ~97k rows (it now produces ~110k). Full commands, environment and raw
+detail: [loadtest/RESULTS.md](loadtest/RESULTS.md).
 
 | Scenario | Baseline (1 worker, direct) | Scaled (4 workers + PgBouncer + cache) |
 |---|---|---|
@@ -504,36 +493,18 @@ useful to find the maximum sustainable throughput, which is why the stress test 
 
 ### What would come next (described only, not built)
 
-- **Read replicas.** Route reads (search, bestsellers) to streaming replicas, writes to the primary; pool through
-  PgBouncer per replica. Trade-off: replication lag.
-- **Shared cache (Redis).** The in-process cache is per worker and per replica, so with N workers the database sees up to
-  N refreshes per TTL and caches differ slightly. A Redis cache gives one shared entry and also fits cached search
-  pages. Trade-off: another service and a network hop.
-- **Stored `min_effective_price` + keyset pagination.** Search currently computes the cheapest variant per matched
-  product and pages with `OFFSET`, which gets slower on deep pages. Storing `min_effective_price` on `products`
-  (maintained when variants change) allows an index on it and seek-style paging:
-
-  ```sql
-  -- index: (min_effective_price, id); the client passes the last row of the previous page
-  SELECT id, name, min_effective_price
-  FROM products
-  WHERE category_id = :category_id
-    AND (min_effective_price, id) > (:last_price, :last_id)   -- use < for price_desc
-  ORDER BY min_effective_price, id
-  LIMIT :limit;
-  ```
-
-  Trade-off: no random access to "page 37" and no cheap total count (a separate cached count is needed); the stored
-  column must be kept consistent with variant price changes.
-- **Bestsellers materialized view.** Pre-aggregate sales per day and product so the endpoint reads a small table; see the
-  `daily_product_sales` example in [Data Design](#modeling-decisions). Trade-off: stale between refreshes.
-- **Horizontal API replicas behind a load balancer.** The API is stateless, so run N containers (or pods) behind
-  nginx/Envoy/a cloud load balancer, with PgBouncer sized for the total client connection count; autoscale on CPU.
-- **CDN for images.** Product images are already served from a separate image host; a CDN in front gives edge caching and
-  keeps image traffic off the API entirely. `Cache-Control` on bestsellers lets the same CDN absorb that endpoint too.
-- **Distributed load generation.** A single k6 process on the same host as the system under test is itself a
-  bottleneck at this rate. Use dedicated generator machines, the k6 Operator on Kubernetes, or Grafana Cloud k6 to
-  generate 3,300+ req/s from several nodes.
+- **More API replicas behind a load balancer.** The API is stateless, so more containers can be added; PgBouncer is
+  sized for the total number of client connections.
+- **Read replicas.** Send reads (search, bestsellers) to replicas and writes to the primary. Trade-off: replicas lag
+  slightly behind.
+- **Shared cache (Redis).** The bestsellers cache is per worker, so each worker refreshes it separately. Redis gives
+  one shared entry. Trade-off: another service to run.
+- **Stored cheapest price.** Keep `min_effective_price` on `products` with an index, so search sorts by the index
+  instead of computing the cheapest variant per product. Trade-off: it must be updated whenever a variant price changes.
+- **Bestsellers materialized view.** Pre-aggregate units per day and product so the endpoint reads a small table (see
+  [Modeling decisions](#modeling-decisions)). Trade-off: stale between refreshes.
+- **A separate load generator.** k6 on the same machine as the API competes with it for CPU; a real test at this rate
+  needs its own machines.
 
 ## Project structure
 
@@ -554,7 +525,6 @@ backend/
   tests/               pytest suite (pharma_test DB) + seeded-DB smoke test
 docs/
   spec/                specification and change history
-  explain/             EXPLAIN (ANALYZE, BUFFERS) dumps and analysis
   seed-summary.txt     seed output
 postman_collection.json
 docker-compose.yml     db, migrate, api, frontend; `scaled` profile: pgbouncer, api-scaled
@@ -562,8 +532,7 @@ loadtest/              k6 scripts (smoke, load, stress), RESULTS.md
 Makefile
 ```
 
-## Spec and change process
+## Design notes
 
-The design lives in [docs/spec/](docs/spec/README.md): one file per area (data model, API, seed, testing), each with
-its decisions and a change history. Every change updates the owning spec file and records a numbered change request
-(CR); `make changes` prints the cross-file timeline.
+The design is written up in [docs/spec/](docs/spec/README.md), one file per area (data model, API, seed, testing,
+Docker, frontend, scaling, chatbot), each with its decisions and change history.

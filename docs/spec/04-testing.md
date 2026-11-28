@@ -21,6 +21,7 @@ Every push and every PR into `main` runs the same commands as `make test` and `n
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-034 | 2026-11-29 | — | README reviewed: test counts corrected (55), k6 load tests listed under Tests, HNSW index added to the index table, performance numbers refreshed, scaling section shortened | The README must match what the repo and the query plans show | — |
 | CR-032 | 2026-11-27 | — | `docs/explain/` dumps untracked and git-ignored; regenerated on demand with `make explain` | Plans are machine- and data-dependent output, so committed copies went stale with every seed or query change | — |
 | CR-027 | 2026-11-26 | — | CI workflow: backend + frontend jobs on every push and PR into `main`, required before merge | A change must not reach `main` with failing tests | — |
 | CR-012 | 2026-11-26 | — | pytest suite + `docs/explain/` plan dumps | Prove correctness and sub-second queries | — |
