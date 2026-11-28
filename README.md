@@ -109,13 +109,13 @@ It loads in about 11 seconds. Run `make embed` afterwards if you use the chatbot
 
 Measured on the x10 data with the real endpoint SQL (`EXPLAIN ANALYZE`, median of 5 runs, laptop, Docker):
 
-| Query | Execution time |
-|---|---|
-| Bestsellers, 30 days | ~85-120 ms |
-| Bestsellers, 1 day | ~40 ms |
-| Search, no filters | ~40 ms |
-| Search `q=gesic` (181 matches) | ~7 ms |
-| Delete a variant with no sales | 0.04 ms (48 ms without the index on `order_items (variant_id)`) |
+| Query | Execution time | Plan |
+|---|---|---|
+| Bestsellers, 30 days | ~85-120 ms | Partial index on completed orders, then a parallel hash join over `order_items` |
+| Bestsellers, 1 day | ~40 ms | Partial index on completed orders; `order_items` is still scanned in parallel |
+| Search, no filters | ~40 ms | Sorts all 10,000 products by cheapest price; the stored cheapest price under [Scaling](#what-would-come-next-described-only-not-built) would remove this |
+| Search `q=gesic` (181 matches) | ~7 ms | Sequential scan of the 10,000 names; the planner judges it cheaper than the trigram index |
+| Delete a variant with no sales | 0.04 ms | Foreign-key check through `order_items (variant_id)`; 48 ms without that index |
 
 Every endpoint stays far below one second at ten times the size. The x10 profile keeps the brief's ratio of about 3.75
 lines per order, so order items land at ~750k (ten times the brief's 75k); the default profile uses ~4.35 so the
