@@ -27,12 +27,10 @@ function BrandMark() {
 export default function App() {
   const [state, update] = useUrlState()
 
-  // Bestsellers response lists every category, so it doubles as the category source.
   const bestsellers = useQuery({
     queryKey: ['bestsellers', state.days],
     queryFn: ({ signal }) => fetchBestsellers(state.days, signal),
   })
-  const categories = bestsellers.data?.categories ?? []
 
   return (
     <>
@@ -62,7 +60,7 @@ export default function App() {
         </div>
       </header>
       <main id="content">
-        {state.view === 'products' && <ProductsView state={state} categories={categories} onChange={update} />}
+        {state.view === 'products' && <ProductsView state={state} onChange={update} />}
         {state.view === 'bestsellers' && <BestsellersView state={state} query={bestsellers} onChange={update} />}
         {state.view === 'chat' && <ChatView />}
       </main>

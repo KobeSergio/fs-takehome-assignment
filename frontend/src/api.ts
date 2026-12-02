@@ -34,6 +34,10 @@ export interface SearchResponse {
   total_pages: number
 }
 
+export interface CategoriesResponse {
+  items: CategoryRef[]
+}
+
 export interface BestsellerProduct {
   rank: number
   product_id: number
@@ -83,6 +87,10 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export function searchProducts(p: SearchParams, signal?: AbortSignal) {
   return getJson<SearchResponse>(`/api/products/search?${buildSearchQuery(p)}`, signal)
+}
+
+export function fetchCategories(signal?: AbortSignal) {
+  return getJson<CategoriesResponse>('/api/categories', signal)
 }
 
 export function fetchBestsellers(days: number, signal?: AbortSignal) {

@@ -122,6 +122,40 @@
       ]
     },
     {
+      "name": "Categories (all, name A-Z)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/categories",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "categories"
+          ],
+          "query": []
+        },
+        "description": "Every therapeutic category as {id, name, slug}, ordered by name (CR-035)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('responds in under 1s', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+              "const items = pm.response.json().items;",
+              "pm.test('non-empty list of {id, name, slug}', () => { pm.expect(items).to.be.an('array').that.is.not.empty; items.forEach(c => pm.expect(c).to.have.all.keys('id', 'name', 'slug')); });",
+              "pm.test('sorted by name', () => { const names = items.map(c => c.name); pm.expect(names).to.eql([...names].sort()); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Search by q (gesic)",
       "request": {
         "method": "GET",

@@ -202,17 +202,30 @@ curl 'http://localhost:8000/api/products/search?category=1&sort=price_asc'      
 curl 'http://localhost:8000/api/products/search?q=%25'                          # literal "%" in names
 ```
 
+### `GET /api/categories`
+
+Every therapeutic category, ordered by name. No parameters. The frontend's category dropdown is filled from it.
+
+```bash
+curl 'http://localhost:8000/api/categories'
+```
+
+```json
+{"items": [{"id": 1, "name": "Analgesics", "slug": "analgesics"}, {"id": 6, "name": "Antacids", "slug": "antacids"}]}
+```
+
 ## Postman
 
 Import [postman_collection.json](postman_collection.json). It has a `baseUrl` collection variable
-(`http://localhost:8000`) and requests for: health, bestsellers (default and `days=7&limit=5`), search by `q`,
+(`http://localhost:8000`) and requests for: health, bestsellers (default and `days=7&limit=5`), categories, search by `q`,
 by category slug, by category id, `price_desc` with pagination (`page=2&page_size=10`) and a combined query.
 Each request includes simple tests (status 200, response shape, filter/sort correctness). Start the API first.
 
 ## Frontend (bonus)
 
 React + TypeScript (Vite, TanStack Query) at http://localhost:5173 (`docker compose up`, or `cd frontend && npm install
-&& npm run dev`). The Products tab has a debounced name search, a category dropdown, a price sort toggle and pagination;
+&& npm run dev`). The Products tab has a debounced name search, a category dropdown (from `GET /api/categories`, cached for a day,
+with a built-in list as fallback if the call fails), a price sort toggle and pagination;
 the applied filters are shown as removable chips above the results. All state is in the URL, so a filtered view can be
 shared or reloaded. There are also Bestsellers and Chat tabs. Tests: `npm test -- --run`.
 
@@ -384,20 +397,21 @@ Primary keys and unique constraints (`name`, `slug`, `sku`, `(manufacturer_id, n
 
 ## Tests
 
-Backend: 55 pytest cases (54 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
-database, so expected results are exact and the demo data is never touched. Run with `make test`. Frontend: 9 vitest
+Backend: 61 pytest cases (60 pass, 1 opt-in skip). Each test builds its own fixture rows in the separate `pharma_test`
+database, so expected results are exact and the demo data is never touched. Run with `make test`. Frontend: 17 vitest
 cases, run with `cd frontend && npm test -- --run`.
 
 | File | Cases | What is verified | Negative / edge cases |
 |---|---|---|---|
 | `backend/tests/test_bestsellers.py` | 15 | Ranking per category, ranks restart per category, units summed across variants and orders, a single order with two variants, `days` and `limit` params, tie-break by name, TTL cache (hit within TTL, keyed by params, expiry, disabled) | Pending and cancelled orders excluded; order just outside the window excluded; category with no sales returned with an empty list; `days=0/366`, `limit=0/101`, `days=x` return 422 |
 | `backend/tests/test_search.py` | 16 | Case-insensitive substring match, category by id or slug, effective-price sort both directions, cheapest variant used (including a negative modifier), price and variant tie-breaks, pagination, default page size, response shape | `%`, `_` and `\` matched literally (no wildcard injection); unknown category returns an empty page; products without variants excluded; `sort=newest`, `page=0`, `page_size=0/101`, `page=x` return 422; a NUL byte in `q` or `category` returns 422, not 500 |
+| `backend/tests/test_categories.py` | 6 | All categories returned as `{id, name, slug}` in name order, including categories with no products | Empty table returns `[]`; unknown query params ignored; `POST`/`PUT`/`DELETE` return 405; `/api/categories/{id}` returns 404 |
 | `backend/tests/test_chat.py` | 19 | Retrieval ordered by similarity, top-k limit, Rx flag in products and reply, LLM mode used when a key is set, history trimmed before the LLM call; real 384-d embedder (skipped unless `RUN_EMBED_TESTS=1`) | Out-of-stock variants never retrieved; no matches still answers; LLM error falls back to retrieval-only; 7 malformed bodies (empty, no messages, last message not from user, blank, bad role, too long, too many) return 422; rate limit returns 429 with `Retry-After` |
 | `backend/tests/test_smoke_seeded.py` | 3 | Bestsellers and search on the real seeded data respond in well under one second | |
 | `backend/tests/test_seed_profiles.py` | 2 | Default seed profile totals exactly 109,972 rows; the x10 profile is ten times the base counts | |
-| `frontend/src/api.test.ts` | 3 | Search query string built correctly, empty `q`/category omitted | HTTP errors are thrown, not swallowed |
+| `frontend/src/api.test.ts` | 5 | Search query string built correctly, empty `q`/category omitted, categories fetched from `/api/categories` | HTTP errors are thrown, not swallowed (including `/api/categories`) |
 | `frontend/src/urlState.test.ts` | 3 | Filter state round-trips through the URL, defaults give an empty query string | Invalid URL values fall back to defaults |
-| `frontend/src/App.test.tsx` | 2 | Filter chips rendered from the URL, removing one chip, "clear all" resets the URL | |
+| `frontend/src/App.test.tsx` | 8 | Filter chips rendered from the URL, removing one chip, "clear all" resets the URL; category dropdown filled from `/api/categories`, selecting one writes its slug to the URL, skeleton while loading | `/api/categories` failure falls back to the built-in list; bestsellers failure leaves the dropdown intact; unknown category slug shown raw in the chip |
 | `frontend/src/components/ChatView.test.tsx` | 1 | Message sent; reply, product cards, Rx badge and retrieval-only notice rendered | |
 
 CI (`.github/workflows/ci.yml`, GitHub Actions) runs the backend suite against a Postgres service (migrated and
