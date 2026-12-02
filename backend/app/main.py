@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.config import settings
 from app.db import get_conn, make_engine
-from app.routers import analytics, chat, products
+from app.routers import analytics, categories, chat, products
 
 
 @asynccontextmanager
@@ -24,6 +24,7 @@ app.add_middleware(
 )
 app.include_router(analytics.router)
 app.include_router(products.router)
+app.include_router(categories.router)
 app.include_router(chat.router)
 
 

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { searchProducts, type BestsellerCategory, type ProductItem } from '../api'
+import { searchProducts, type ProductItem } from '../api'
+import { useCategories } from '../categories'
 import { PAGE_SIZES, type UrlState } from '../urlState'
 import { useDebounced } from '../useDebounced'
 import { ActiveFilters } from './ActiveFilters'
 
 interface Props {
   state: UrlState
-  categories: Pick<BestsellerCategory, 'category_id' | 'category_name' | 'category_slug'>[]
   onChange: (patch: Partial<UrlState>) => void
 }
 
@@ -70,7 +70,7 @@ function SkeletonCards({ count }: { count: number }) {
   )
 }
 
-export function ProductsView({ state, categories, onChange }: Props) {
+export function ProductsView({ state, onChange }: Props) {
   const [text, setText] = useState(state.q)
   const debounced = useDebounced(text, 300)
 
@@ -96,7 +96,8 @@ export function ProductsView({ state, categories, onChange }: Props) {
     placeholderData: keepPreviousData,
   })
 
-  const selected = categories.find((c) => c.category_slug === state.category || String(c.category_id) === state.category)
+  const { categories, isPending: categoriesPending } = useCategories()
+  const selected = categories.find((c) => c.slug === state.category || String(c.id) === state.category)
 
   return (
     <section className="view" aria-labelledby="products-title">
@@ -122,14 +123,18 @@ export function ProductsView({ state, categories, onChange }: Props) {
         </label>
         <label className="field">
           Category
-          <select value={state.category} onChange={(e) => onChange({ category: e.target.value })}>
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c.category_id} value={c.category_slug}>
-                {c.category_name}
-              </option>
-            ))}
-          </select>
+          {categoriesPending ? (
+            <span className="sk sk-select" role="status" aria-label="Loading categories" />
+          ) : (
+            <select value={state.category} onChange={(e) => onChange({ category: e.target.value })}>
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.slug}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <div className="field">
           Price
@@ -154,7 +159,7 @@ export function ProductsView({ state, categories, onChange }: Props) {
         </label>
       </div>
 
-      <ActiveFilters state={state} categoryName={selected?.category_name} onChange={onChange} />
+      <ActiveFilters state={state} categoryName={selected?.name} onChange={onChange} />
 
       {isPending && <SkeletonCards count={6} />}
       {isError && (

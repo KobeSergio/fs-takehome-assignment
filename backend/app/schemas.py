@@ -33,6 +33,10 @@ class CategoryRef(BaseModel):
     slug: str
 
 
+class CategoriesResponse(BaseModel):
+    items: list[CategoryRef]
+
+
 class ManufacturerRef(BaseModel):
     id: int
     name: str

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildSearchQuery, fetchBestsellers, searchProducts } from './api'
+import { buildSearchQuery, fetchBestsellers, fetchCategories, searchProducts } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -35,5 +35,18 @@ describe('api client', () => {
 
     fetchMock.mockResolvedValue({ ok: false, status: 500, statusText: 'Boom' })
     await expect(fetchBestsellers(30)).rejects.toThrow('500')
+  })
+
+  it('fetches categories from /api/categories', async () => {
+    const body = { items: [{ id: 1, name: 'Analgesics', slug: 'analgesics' }] }
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => body })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchCategories()).resolves.toEqual(body)
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/categories$/)
+  })
+
+  it('throws when /api/categories fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503, statusText: 'Unavailable' }))
+    await expect(fetchCategories()).rejects.toThrow('503')
   })
 })

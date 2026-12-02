@@ -155,6 +155,7 @@ button.link:hover { color: var(--accent-hover); }
 .sk.w60 { width: 60%; height: 14px; }
 .sk.w40 { width: 40%; }
 .sk.w80 { width: 80%; }
+.sk.sk-select { display: block; height: 40px; width: 12rem; border-radius: var(--radius); }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
 /* pager */

@@ -68,6 +68,22 @@ Money fields serialized as strings (exact decimals).
 
 SQL shape: filter products (trgm + category) → `DISTINCT ON (product_id)` over variants ordered by effective price to pick the cheapest variant → `ROW_NUMBER()` by price + id, page selected by position, total from a `count(*)` over the same set joined with `LEFT JOIN` so the total is still returned for a page past the end *(CR-020)*.
 
+## `GET /api/categories` *(CR-035)*
+
+Lists every therapeutic category; feeds the frontend's category dropdown ([06-frontend.md](06-frontend.md)). No query params, no pagination. All rows are returned, including categories with no products, ordered by `name ASC` (names are unique, so the order is deterministic). No server-side cache and no `Cache-Control` header; the client caches it.
+
+Response:
+```json
+{
+  "items": [
+    {"id": 1, "name": "Analgesics", "slug": "analgesics"}
+  ]
+}
+```
+Item fields match the `category` object in search results.
+
+SQL shape: `SELECT id, name, slug FROM therapeutic_categories ORDER BY name`. No joins.
+
 
 ## Decisions
 
@@ -89,10 +105,14 @@ A filter that matches nothing is a valid empty result.
 ### D-02.6 Money serialized as strings
 Preserves exact decimals; JSON floats would not.
 
+### D-02.7 Dedicated categories endpoint *(CR-035)*
+The frontend took the dropdown's categories from the bestsellers response. That made the dropdown wait on (and fail with) an analytics query, refetch whenever the bestsellers `days` window changed, and run a sales aggregation just to read a 12-row table. `GET /api/categories` is a plain read of `therapeutic_categories`. **Rejected:** deriving categories from the bestsellers response (the coupling above); a `product_count` per category (a join + group-by nothing uses yet).
+
 ## Change history
 
 | CR | Date | Ticket | Change | Business reason | PR |
 |---|---|---|---|---|---|
+| CR-035 | 2026-12-02 | — | New `GET /api/categories`: every category as `{id, name, slug}`, `name ASC`, no params, no server cache | The category dropdown read categories from the bestsellers response, tying it to an analytics query | — |
 | CR-029 | 2026-11-27 | — | Search `q` and `category` reject a NUL byte with 422 | Postgres text cannot hold NUL, so the request ended in a 500; bad input must be a client error | — |
 | CR-022 | 2026-11-26 | — | Bestsellers optional TTL cache + `Cache-Control` header (off by default) | Absorb read-heavy traffic under load | — |
 | CR-020 | 2026-11-26 | — | SQL shapes: categories `LEFT JOIN`; search total via count subquery + position window | Same results; total stays correct on out-of-range pages in a single statement | — |
