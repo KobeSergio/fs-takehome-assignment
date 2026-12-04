@@ -1,3 +1,6 @@
+# Host ports are configurable so the stack can start next to services already using the defaults:
+#   DB_PORT (5432), API_PORT (8000), FRONTEND_PORT (5173), API_SCALED_PORT (8001).
+# Example: DB_PORT=5433 API_PORT=8080 docker compose up --build   (or set them in .env; see .env.example)
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -6,7 +9,8 @@ services:
       POSTGRES_PASSWORD: pharma
       POSTGRES_DB: pharma
     ports:
-      - "5432:5432"
+      # Loopback only: the database is not reachable from other machines on the network.
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/db-init:/docker-entrypoint-initdb.d:ro
@@ -34,12 +38,13 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://pharma:pharma@db:5432/pharma
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CHAT_MODEL: ${CHAT_MODEL:-claude-sonnet-5-5}
     volumes:
       - models:/models
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -56,9 +61,9 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: http://localhost:${API_PORT:-8000}
     ports:
-      - "5173:80"
+      - "${FRONTEND_PORT:-5173}:80"
     depends_on:
       api:
         condition: service_healthy
@@ -101,12 +106,13 @@ services:
       DB_POOL_SIZE: "3"
       DB_MAX_OVERFLOW: "2"
       BESTSELLERS_CACHE_TTL: "60"
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CHAT_MODEL: ${CHAT_MODEL:-claude-sonnet-5-5}
     volumes:
       - models:/models
     ports:
-      - "8001:8000"
+      - "${API_SCALED_PORT:-8001}:8000"
     depends_on:
       pgbouncer:
         condition: service_healthy

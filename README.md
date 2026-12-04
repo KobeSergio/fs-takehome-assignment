@@ -43,6 +43,18 @@ make up-scaled   # add the scaled profile: PgBouncer + gunicorn workers on http:
 
 The frontend bundle embeds the API URL at build time (`VITE_API_URL`, default `http://localhost:8000`).
 
+**If a port is already in use.** The stack publishes 5432 (database, on `127.0.0.1` only), 8000 (API) and 5173 (frontend).
+Each one can be moved with an environment variable, on the command line or in a root `.env` file (see
+[.env.example](.env.example)):
+
+```bash
+DB_PORT=5433 API_PORT=8080 FRONTEND_PORT=3000 docker compose up --build
+```
+
+The frontend's API URL and the API's allowed CORS origin follow these values. With a non-default `API_PORT`, change the
+Postman `baseUrl` variable to match; with a non-default `DB_PORT`, host-side commands (`make migrate`, `make seed`,
+`make test`) need `DATABASE_URL` and `TEST_DATABASE_URL` pointing at that port. `API_SCALED_PORT` (8001) moves the scaled profile.
+
 ## Local development (without Docker for the app)
 
 Prerequisites: Docker, [uv](https://docs.astral.sh/uv/).
